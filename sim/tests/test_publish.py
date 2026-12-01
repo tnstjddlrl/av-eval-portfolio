@@ -166,3 +166,13 @@ def test_scenes_on_blocked_maps_are_flagged_and_counted(tmp_path):
     assert flags == {"fixture-dev-low-00000": False, "fixture-dev-mid-00001": True, "fixture-test-mid-00002": False}
     sc = json.loads((tmp_path / "site/scorecard.json").read_text())
     assert sc["map_blocked"] == {"dev": {"maps": 1, "scenes": 1, "checked": True}, "test": {"maps": 0, "scenes": 0, "checked": True}}
+
+
+def test_thinning_keeps_first_and_last_frame():
+    # 충돌 순간(마지막 프레임)의 상대 차 위치가 빠지면 재생에서 두 차가 닿지 않아 보인다 (최종 리뷰 Important 1)
+    from avp.publish import _thin_others
+
+    for n in (2, 5, 7, 10, 11):
+        ep = {"meta": {"dt": 0.1}, "frames": {"others": [[[i]] for i in range(n)]}}
+        out = _thin_others(ep, 2.5)["frames"]["others"]
+        assert out[0] == [[0]] and out[-1] == [[n - 1]], n

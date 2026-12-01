@@ -68,9 +68,14 @@ def _prepare_out(out_dir: Path) -> None:
 
 
 def _thin_others(ep: dict, others_hz: float) -> dict:
-    """공개용 사본에서 주변 차를 others_hz 주기로만 남긴다(빠진 프레임은 null → 웹이 앞뒤로 보간)."""
+    """공개용 사본에서 주변 차를 others_hz 주기로만 남긴다(빠진 프레임은 null → 웹이 앞뒤로 보간).
+
+    마지막 프레임(충돌·이탈 순간)은 늘 남긴다 — 빠지면 웹이 그 앞 기록에 붙잡아 두어 충돌 상대가 어긋나 보인다.
+    """
     step = max(1, round(1.0 / (ep["meta"]["dt"] * others_hz)))
-    ep["frames"]["others"] = [o if i % step == 0 else None for i, o in enumerate(ep["frames"]["others"])]
+    others = ep["frames"]["others"]
+    last = len(others) - 1
+    ep["frames"]["others"] = [o if i % step == 0 or i == last else None for i, o in enumerate(others)]
     return ep
 
 

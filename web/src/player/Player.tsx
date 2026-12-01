@@ -77,7 +77,10 @@ export function Player({ map, ep, label = ep.meta.driver, compare, autoplay = fa
         t={pb.t}
         playing={pb.playing}
         rate={pb.rate}
-        outcome={ep.outcome}
+        ends={[
+          { label, t: ts[ts.length - 1] ?? 0, outcome: ep.outcome },
+          ...(compare && cts ? [{ label: compare.label, t: cts[cts.length - 1] ?? 0, outcome: compare.ep.outcome, compare: true }] : []),
+        ]}
         onSeek={pb.seek}
         onPlay={pb.play}
         onPause={pb.pause}

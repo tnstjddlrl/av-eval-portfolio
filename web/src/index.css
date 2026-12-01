@@ -79,7 +79,11 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .timeline .play { background: var(--ink); color: var(--paper); border: 0; padding: 6px 14px; font-weight: 700; min-width: 64px; }
 .timeline .track { flex: 1 1 160px; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .timeline input[type='range'] { width: 100%; accent-color: var(--ego); }
-.end-marker { color: var(--bad); font-weight: 700; }
+.timeline .track { position: relative; }
+.end-marker { position: absolute; top: -14px; transform: translateX(-50%); font-size: 12px; font-weight: 700; color: var(--bad); pointer-events: none; line-height: 1; }
+.end-marker.arrived { color: var(--ok, #2e7d32); }
+.end-marker.timeout { color: var(--ink); }
+.end-marker.compare { top: auto; bottom: -14px; text-decoration: underline; text-decoration-color: var(--compare); }
 .time { font-size: 13px; }
 .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 8px 12px; border-top: 2px solid var(--ink); }
 .chart { margin: 0; }
