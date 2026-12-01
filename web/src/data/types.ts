@@ -26,6 +26,7 @@ export interface EpisodeJson {
   meta: EpisodeMetaJson
   outcome: Outcome
   metrics: Record<string, number>
+  failure?: FailureInfo | null
   frames: {
     t: number[]
     ego: EgoRow[]
@@ -40,10 +41,17 @@ export interface MapJson {
   lines: { kind: 'solid' | 'broken' | 'edge'; pts: [number, number][] }[]
 }
 
+export interface FailureInfo {
+  kind: string
+  /** MetaDrive 블록 기호 (X 교차로, O 로터리, C 곡선 …) */
+  block: string
+}
+
 export interface SceneResult {
   outcome: Outcome
   route_completion: number
   duration_s: number
+  failure?: FailureInfo | null
 }
 
 export interface IndexJson {

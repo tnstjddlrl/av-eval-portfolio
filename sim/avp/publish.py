@@ -61,7 +61,7 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
         sc = scenes.setdefault(m["scene_id"], {"scene_id": m["scene_id"], "split": m["split"],
                                                "density": m["density"], "seed": m["seed"], "results": {}})
         sc["results"][m["driver"]] = {"outcome": ep["outcome"], "route_completion": ep["metrics"]["route_completion"],
-                                      "duration_s": ep["metrics"]["duration_s"]}
+                                      "duration_s": ep["metrics"]["duration_s"], "failure": ep.get("failure")}
         dest = out_dir / "episodes" / m["driver"] / path.name
         if others_hz:
             write_gz_json(_thin_others(ep, others_hz), dest)

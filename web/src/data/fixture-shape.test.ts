@@ -12,7 +12,7 @@ test('index·scorecard·episode·map이 types.ts 모양과 맞는다', () => {
   expect(idx.hero_scene_id).toBe('fixture-test-mid-00002')
   const s = idx.scenes[0]
   expect(Object.keys(s).sort()).toEqual(['density', 'results', 'scene_id', 'seed', 'split'])
-  expect(Object.keys(s.results.v1).sort()).toEqual(['duration_s', 'outcome', 'route_completion'])
+  expect(Object.keys(s.results.v1).sort()).toEqual(['duration_s', 'failure', 'outcome', 'route_completion'])
   expect(idx.drivers.map((d) => Object.keys(d).sort())).toEqual([['label', 'name', 'version'], ['label', 'name', 'version']])
 
   const sc = JSON.parse(readFileSync(`${base}/scorecard.json`, 'utf8')) as ScorecardJson

@@ -77,6 +77,7 @@ class Episode:
     frames: tuple[Frame, ...]
     outcome: Outcome
     metrics: dict[str, float]
+    failure: dict | None = None  # avp.failure.classify_failure 결과 {"kind", "block"} (도착이면 None)
 
 
 def _r(v: float, nd: int) -> float:
@@ -104,6 +105,7 @@ def episode_to_json(ep: Episode) -> dict:
         "meta": asdict(ep.meta),
         "outcome": ep.outcome,
         "metrics": {k: float(v) for k, v in ep.metrics.items()},
+        "failure": ep.failure,
         "frames": {
             "t": [_r(f.t, 2) for f in fr],
             "ego": [

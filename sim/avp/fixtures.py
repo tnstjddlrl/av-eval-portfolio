@@ -11,6 +11,7 @@ from pathlib import Path
 
 from avp.frames import (Agent, Ego, Episode, EpisodeMeta, Frame, Line, MapGeometry, episode_to_json, map_to_json,
                         write_gz_json)
+from avp.failure import classify_failure
 from avp.metrics import episode_metrics
 from avp.publish import build_site_data
 
@@ -41,7 +42,9 @@ def _episode(scene_id, split, density, seed, driver, n, n_others, outcome) -> Ep
     meta = EpisodeMeta(scene_id=scene_id, split=split, density=density, seed=seed, driver=driver,
                        driver_version="metadrive-0.4.3-idm" if driver == "reference" else "1.0.0-dev", dt=DT,
                        metadrive_version="0.4.3", code_commit="fixture")
-    return Episode(meta=meta, frames=tuple(frames), outcome=outcome, metrics=episode_metrics(frames, rc, act, DT))
+    failure = classify_failure(outcome, frames[-1].ego, frames[-1].others, "2X0_0_", 0.0)
+    return Episode(meta=meta, frames=tuple(frames), outcome=outcome, metrics=episode_metrics(frames, rc, act, DT),
+                   failure=failure)
 
 
 SCENES = [

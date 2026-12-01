@@ -12,6 +12,7 @@ from pathlib import Path
 
 from avp.drivers import DRIVERS
 from avp.drivers.base import Driver
+from avp.failure import classify_failure
 from avp.frames import Episode, EpisodeMeta, MapGeometry, episode_to_json, map_to_json, read_gz_json, write_gz_json
 from avp.metrics import episode_metrics
 from avp.sim.env import DT, HORIZON, SPLIT_SEEDS, make_env, scene_id
@@ -52,13 +53,20 @@ def run_episode(driver: Driver, env, split: str, density: str, seed: int) -> tup
     else:
         truncated = True
     outcome = outcome_from_info(info, truncated)
+    last = frames[-1]
+    yaw_rate = 0.0
+    if len(frames) >= 2:
+        dh = (last.ego.heading - frames[-2].ego.heading + math.pi) % (2 * math.pi) - math.pi
+        yaw_rate = dh / DT
+    end_node = env.agent.lane.index[1] if getattr(env.agent, "lane", None) is not None else None
+    failure = classify_failure(outcome, last.ego, last.others, end_node, yaw_rate)
     metrics = episode_metrics(frames, route_completion(env), act_ms if driver.measures_act_time else None, DT)
     meta = EpisodeMeta(
         scene_id=scene_id(split, density, seed), split=split, density=density, seed=seed, driver=driver.name,
         driver_version=driver.version, dt=DT, metadrive_version=importlib.metadata.version("metadrive-simulator"),
         code_commit=code_version(),
     )
-    return Episode(meta=meta, frames=tuple(frames), outcome=outcome, metrics=metrics), geometry
+    return Episode(meta=meta, frames=tuple(frames), outcome=outcome, metrics=metrics, failure=failure), geometry
 
 
 def make_driver(name: str, params: Sequence[str] | None = None) -> Driver:

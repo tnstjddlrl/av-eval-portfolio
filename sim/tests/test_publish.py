@@ -115,3 +115,12 @@ def test_stale_clip_whose_episode_changed_is_dropped(tmp_path):
     build_site_data(data, tmp_path / "out")
     assert json.loads((tmp_path / "out/index.json").read_text())["clips"] == []
     assert not (tmp_path / "out/clips").exists()
+
+
+def test_index_results_carry_failure(tmp_path):
+    write_fixture_dataset(tmp_path / "site")
+    idx = json.loads((tmp_path / "site/index.json").read_text())
+    crash = next(s for s in idx["scenes"] if s["scene_id"] == "fixture-dev-mid-00001")
+    assert crash["results"]["v1"]["failure"]["kind"] == "앞차 추돌"
+    ok = next(s for s in idx["scenes"] if s["scene_id"] == "fixture-dev-low-00000")
+    assert ok["results"]["v1"]["failure"] is None

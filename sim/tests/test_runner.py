@@ -84,3 +84,20 @@ def test_cli_rejects_unknown_v1_param():
     r = subprocess.run([sys.executable, "-m", "avp", "run", "--driver", "v1", "--split", "dev", "--v1", "nope=1"],
                        capture_output=True, text=True, cwd=SIM_DIR)
     assert r.returncode == 2 and "알 수 없는 v1 설정" in r.stderr
+
+
+@pytest.mark.metadrive
+def test_failed_episode_has_failure_and_arrived_has_none(md_env):
+    from avp.failure import BLOCK_LABEL
+
+    seen = set()
+    for seed in range(6):
+        ep, _ = run_episode(V1LaneKeep(), md_env("dev", "mid"), "dev", "mid", seed)
+        md_env.close_all()
+        d = episode_to_json(ep)
+        if ep.outcome == "arrived":
+            assert d["failure"] is None
+        else:
+            assert isinstance(d["failure"]["kind"], str) and d["failure"]["block"] in BLOCK_LABEL
+        seen.add(ep.outcome == "arrived")
+    assert seen == {True, False}  # 6장면 안에 도착·실패가 모두 있어야 의미 있는 테스트
