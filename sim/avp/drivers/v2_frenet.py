@@ -7,12 +7,12 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from avp.control import accel_to_throttle, curve_speed_limit, project_to_path, pure_pursuit, rear_axle, steer_to_action
-from avp.frenet import Weights, generate, predict, select, to_xy
+from avp.frenet import Weights, generate, predict_xy, select, to_xy
 
 
 def path_length(path: np.ndarray) -> float:
     return float(np.sum(np.hypot(*np.diff(path, axis=0).T))) if len(path) > 1 else 0.0
-from avp.sim.extract import STEER_SIGN, lane_offsets, max_steer_rad, others_frenet, reference_path
+from avp.sim.extract import STEER_SIGN, lane_offsets, max_steer_rad, others_state, reference_path
 
 
 @dataclass(frozen=True)
@@ -71,7 +71,7 @@ class V2Frenet:
         # 옆 속도(dd0)를 계획에 넣으면 목표점이 지금의 쏠림을 따라가 교정이 약해진다(커브에서 이탈) →
         # 계획은 위치 오차(d0)만으로 세우고, 방향 오차는 Pure Pursuit의 기하 계산이 바로잡게 한다.
         cands = generate(0.0, v, 0.0, d0, 0.0, 0.0, offsets, [v_desired * k for k in p.v_steps], p.horizons)
-        pred = predict(others_frenet(env, path), cands[0].t)
+        pred = predict_xy(others_state(env), cands[0].t, path)  # 실제 진행 방향대로 예측
         best = select(cands, pred, d_current=d_current, v_desired=v_desired, w=self.weights)
         if best is None:  # 모든 후보가 막힘 → 현재 차선을 따라 비상 감속 (Review Focus 2)
             return [self._steer(env, path), accel_to_throttle(-p.emergency_decel)], tuple(map(tuple, path[:20]))

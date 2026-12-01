@@ -128,3 +128,20 @@ def to_xy(path: np.ndarray, s: np.ndarray, d: np.ndarray) -> np.ndarray:
     tan = seg[i] / np.where(seg_len[i] > 1e-9, seg_len[i], 1.0)[:, None]
     normal = np.stack([-tan[:, 1], tan[:, 0]], axis=1)  # 왼쪽
     return base + normal * np.asarray(d, dtype=float)[:, None]
+
+
+def predict_xy(others: Sequence[tuple[float, float, float, float]], t: np.ndarray, path: np.ndarray) -> np.ndarray:
+    """주변 차 (x, y, 진행 방향, 속도)를 실제 방향 그대로 등속 예측한 뒤 기준 경로에 투영 → (N, len(t), 2) = (s, d).
+
+    경로 방향 속도만 쓰면 교차로에서 가로지르는 차가 '멈춘 차'로 보인다(2A 단계 발견) — 그래서 평면에서 예측한다.
+    """
+    from avp.control import project_to_path
+
+    t = np.asarray(t, dtype=float)
+    if not others:
+        return np.zeros((0, len(t), 2))
+    o = np.asarray(others, dtype=float)
+    x = o[:, 0:1] + o[:, 3:4] * np.cos(o[:, 2:3]) * t[None, :]
+    y = o[:, 1:2] + o[:, 3:4] * np.sin(o[:, 2:3]) * t[None, :]
+    sd = project_to_path(path, np.stack([x.ravel(), y.ravel()], axis=1))
+    return sd.reshape(len(o), len(t), 2)

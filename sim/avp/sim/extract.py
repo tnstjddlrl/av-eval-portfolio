@@ -136,15 +136,6 @@ def outcome_from_info(info: dict, truncated: bool) -> Outcome:
     return "timeout"
 
 
-def _path_heading(path: np.ndarray, s: float) -> float:
-    """경로(1m 간격 점)에서 거리 s 근처의 진행 방향."""
-    i = int(np.clip(round(s), 0, max(len(path) - 2, 0)))
-    if len(path) < 2:
-        return 0.0
-    dx, dy = path[i + 1] - path[i]
-    return math.atan2(dy, dx)
-
-
 def lane_offsets(env, path: np.ndarray) -> list[float]:
     """현재 도로에 실제로 있는 차선 중 현재·바로 옆(번호 ±1) 차선 중심의 d 값(기준 경로 투영, 왼쪽 +).
 
@@ -163,15 +154,12 @@ def lane_offsets(env, path: np.ndarray) -> list[float]:
     return sorted(float(d) for d in sd[:, 1])
 
 
-def others_frenet(env, path: np.ndarray) -> list[tuple[float, float, float]]:
-    """주변 차의 (s, d, 경로 방향 속도)."""
-    others = _others(env)
-    if not others or len(path) < 2:
-        return []
-    pts = np.array([[v.position[0], v.position[1]] for v in others], dtype=float)
-    sd = project_to_path(path, pts)
+def others_state(env, radius: float = 100.0) -> list[tuple[float, float, float, float]]:
+    """주변 차의 (x, y, 진행 방향, 속도) — 내 차 반경 radius m 안."""
+    ex, ey = float(env.agent.position[0]), float(env.agent.position[1])
     out = []
-    for (s, d), v in zip(sd, others):
-        v_s = float(v.speed) * math.cos(float(v.heading_theta) - _path_heading(path, s))
-        out.append((float(s), float(d), v_s))
+    for v in _others(env):
+        x, y = float(v.position[0]), float(v.position[1])
+        if math.hypot(x - ex, y - ey) <= radius:
+            out.append((x, y, float(v.heading_theta), float(v.speed)))
     return out

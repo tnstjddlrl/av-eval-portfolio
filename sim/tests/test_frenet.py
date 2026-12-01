@@ -61,3 +61,25 @@ def test_offset_from_lane_center_prefers_quick_return():
     # 차선 중심에서 0.5m 벗어나 있고 앞이 비었으면, 천천히(5초) 돌아오는 후보보다 빨리(3초) 돌아오는 후보
     cands = generate(0, 10, 0, 0.5, 0.4, 0, d_targets=[0.0], v_targets=[10], horizons=[3, 5])
     assert select(cands, predict([], cands[0].t), d_current=0.0, v_desired=10.0).T == 3
+
+
+def test_predict_xy_crossing_vehicle_enters_path():
+    from avp.frenet import predict_xy
+
+    path = np.array([[x, 0.0] for x in range(80)], dtype=float)
+    t = np.arange(0.0, 4.05, 0.1)
+    # 30m 앞, 경로 오른쪽 10m에서 북쪽(+y)으로 5m/s → 2초 뒤 경로(d≈0)를 가로지름
+    pred = predict_xy([(30.0, -10.0, np.pi / 2, 5.0)], t, path)
+    assert pred.shape == (1, len(t), 2)
+    assert pred[0, 0] == pytest.approx([30.0, -10.0], abs=0.1)
+    assert pred[0, 20] == pytest.approx([30.0, 0.0], abs=0.1)
+
+
+def test_crossing_vehicle_makes_full_speed_collide_and_slowing_survive():
+    from avp.frenet import predict_xy
+
+    path = np.array([[x, 0.0] for x in range(120)], dtype=float)
+    cands = generate(0, 12, 0, 0, 0, 0, d_targets=[0.0], v_targets=[0.0, 12.0], horizons=[3, 4])
+    pred = predict_xy([(30.0, -10.0, np.pi / 2, 5.0)], cands[0].t, path)
+    best = select(cands, pred, d_current=0.0, v_desired=12.0)
+    assert best is not None and best.v_target == 0.0
