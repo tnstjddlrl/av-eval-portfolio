@@ -1,4 +1,5 @@
 """사이트 데이터 묶음과 합성 픽스처 테스트 (MetaDrive 불필요)."""
+import hashlib
 import json
 import shutil
 
@@ -85,9 +86,10 @@ def test_clips_are_copied_and_listed(tmp_path):
     data = as_data_dir(tmp_path / "site", tmp_path / "data")
     (data / "clips" / "v1").mkdir(parents=True)
     (data / "clips" / "v1" / "fixture-dev-mid-00001.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    sha = hashlib.sha256((data / "runs" / "v1" / "fixture-dev-mid-00001.json.gz").read_bytes()).hexdigest()
     (data / "clips" / "clips.json").write_text(json.dumps([
-        {"driver": "v1", "scene_id": "fixture-dev-mid-00001", "reason": "첫 차량 충돌"},
-        {"driver": "v1", "scene_id": "missing-scene", "reason": "대표 장면"},
+        {"driver": "v1", "scene_id": "fixture-dev-mid-00001", "reason": "첫 차량 충돌", "episode_sha256": sha},
+        {"driver": "v1", "scene_id": "missing-scene", "reason": "대표 장면", "episode_sha256": sha},
     ], ensure_ascii=False))
     build_site_data(data, tmp_path / "out")
     idx = json.loads((tmp_path / "out/index.json").read_text())
@@ -100,3 +102,16 @@ def test_no_clips_means_empty_list(tmp_path):
     write_fixture_dataset(tmp_path / "site")
     build_site_data(as_data_dir(tmp_path / "site", tmp_path / "data"), tmp_path / "out")
     assert json.loads((tmp_path / "out/index.json").read_text())["clips"] == []
+
+
+def test_stale_clip_whose_episode_changed_is_dropped(tmp_path):
+    write_fixture_dataset(tmp_path / "site")
+    data = as_data_dir(tmp_path / "site", tmp_path / "data")
+    (data / "clips" / "v1").mkdir(parents=True)
+    (data / "clips" / "v1" / "fixture-dev-mid-00001.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    (data / "clips" / "clips.json").write_text(json.dumps([
+        {"driver": "v1", "scene_id": "fixture-dev-mid-00001", "reason": "첫 차량 충돌", "episode_sha256": "0" * 64},
+    ], ensure_ascii=False))
+    build_site_data(data, tmp_path / "out")
+    assert json.loads((tmp_path / "out/index.json").read_text())["clips"] == []
+    assert not (tmp_path / "out/clips").exists()

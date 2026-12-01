@@ -53,3 +53,10 @@ def test_render_matches_recorded_or_refuses(tmp_path, md_env):
     with pytest.raises(ClipMismatch):
         render_clip(pick, bad, tmp_path / "bad.mp4")
     assert not (tmp_path / "bad.mp4").exists()
+    # 같은 길이·결과라도 도중 위치가 기록과 다르면 거부
+    moved = [list(e) for e in recorded["frames"]["ego"]]
+    moved[20][0] += 0.5
+    shifted = {**recorded, "frames": {**recorded["frames"], "ego": moved}}
+    with pytest.raises(ClipMismatch):
+        render_clip(pick, shifted, tmp_path / "shifted.mp4")
+    assert not (tmp_path / "shifted.mp4").exists()

@@ -1,6 +1,7 @@
 """웹 테스트용 합성 데이터(MetaDrive 불필요). 장면 id는 'fixture-'로 시작해 실제 결과와 섞이지 않는다."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import shutil
@@ -64,6 +65,8 @@ def write_fixture_dataset(out_dir: Path) -> None:
             clip.parent.mkdir(parents=True)
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10",
                             "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "35", str(clip)], check=True)
+            sha = hashlib.sha256((data / "runs" / "v1" / "fixture-test-mid-00002.json.gz").read_bytes()).hexdigest()
             (data / "clips" / "clips.json").write_text(json.dumps(
-                [{"driver": "v1", "scene_id": "fixture-test-mid-00002", "reason": "대표 장면"}], ensure_ascii=False))
+                [{"driver": "v1", "scene_id": "fixture-test-mid-00002", "reason": "대표 장면", "episode_sha256": sha}],
+                ensure_ascii=False))
         build_site_data(data, Path(out_dir))

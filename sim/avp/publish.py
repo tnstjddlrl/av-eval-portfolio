@@ -1,6 +1,7 @@
 """러너 결과(runs/, maps/)를 웹사이트가 읽는 데이터 묶음으로 만든다."""
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from collections import Counter
@@ -77,7 +78,11 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
     if manifest.exists():
         for c in json.loads(manifest.read_text("utf-8")):
             src = data_dir / "clips" / c["driver"] / f"{c['scene_id']}.mp4"
-            if not src.exists() or c["scene_id"] not in scenes:
+            episode = data_dir / "runs" / c["driver"] / f"{c['scene_id']}.json.gz"
+            if not src.exists() or c["scene_id"] not in scenes or not episode.exists():
+                continue
+            # 영상을 만든 뒤 기록이 다시 만들어졌으면(지문 불일치) 오래된 영상이므로 싣지 않는다
+            if hashlib.sha256(episode.read_bytes()).hexdigest() != c.get("episode_sha256"):
                 continue
             rel = f"clips/{c['driver']}/{c['scene_id']}.mp4"
             (out_dir / rel).parent.mkdir(parents=True, exist_ok=True)

@@ -66,7 +66,12 @@ def main(argv: list[str] | None = None) -> int:
         from avp.clips import ClipMismatch, pick_clip_scenes, render_clip
         from avp.frames import read_gz_json
 
+        import hashlib
+
         data = Path(args.data)
+        stale = data / "clips" / "clips.json"
+        if stale.exists():
+            stale.unlink()  # 중간에 멈춰도 이전 목록이 남아 새 기록 옆에 실리지 않게
         episodes = {}
         for p in sorted(data.glob("runs/*/*.json.gz")):
             d = read_gz_json(p)
@@ -81,7 +86,9 @@ def main(argv: list[str] | None = None) -> int:
             except ClipMismatch as e:
                 print(f"건너뜀(기록과 다름): {e}", file=sys.stderr)
                 continue
-            made.append({"driver": pick["driver"], "scene_id": pick["scene_id"], "reason": pick["reason"]})
+            ep_file = data / "runs" / pick["driver"] / f"{pick['scene_id']}.json.gz"
+            made.append({"driver": pick["driver"], "scene_id": pick["scene_id"], "reason": pick["reason"],
+                         "episode_sha256": hashlib.sha256(ep_file.read_bytes()).hexdigest()})
             print(f"{pick['reason']}: {pick['scene_id']} → {out} ({info['seconds']}초)")
         (data / "clips").mkdir(parents=True, exist_ok=True)
         (data / "clips" / "clips.json").write_text(json.dumps(made, ensure_ascii=False), "utf-8")

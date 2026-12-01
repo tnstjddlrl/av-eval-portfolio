@@ -36,6 +36,17 @@ def pick_clip_scenes(rows: Sequence[dict]) -> list[dict]:
     return [{**{k: r[k] for k in keys}, "reason": reason} for r, reason in picks]
 
 
+POSITION_TOLERANCE_M = 0.05  # 기록은 소수 2자리(1cm)로 반올림돼 있다
+
+
+def _check_position(env, recorded_ego: list, k: int, scene_id: str) -> None:
+    """매 프레임 내 차 위치가 기록과 같은지 — 같은 길이·결과라도 다른 길로 간 영상은 싣지 않는다."""
+    x, y = env.agent.position
+    d = ((x - recorded_ego[0]) ** 2 + (y - recorded_ego[1]) ** 2) ** 0.5
+    if d > POSITION_TOLERANCE_M:
+        raise ClipMismatch(f"{scene_id}: {k}번째 프레임 위치가 기록과 {d:.2f}m 다름")
+
+
 def render_clip(pick: dict, recorded: dict, out_path: Path, max_seconds: float = 30.0,
                 size: tuple[int, int] = (960, 540)) -> dict:
     from avp.drivers import DRIVERS
@@ -59,14 +70,18 @@ def render_clip(pick: dict, recorded: dict, out_path: Path, max_seconds: float =
         try:
             env.reset(seed=pick["seed"])
             driver.reset(env)
+            ego = recorded["frames"]["ego"]
             for _ in range(HORIZON + 1):
                 if frames >= expected:
                     raise ClipMismatch(f"{pick['scene_id']}: 기록({expected}프레임)보다 길게 진행됨")
+                _check_position(env, ego[frames], frames, pick["scene_id"])
                 env.capture(f"{tmp}/f{frames:05d}.png")
                 frames += 1
                 action, _ = driver.act(env)
                 _, _, terminated, truncated, info = env.step(action)
                 if terminated or truncated:
+                    if frames < expected:
+                        _check_position(env, ego[frames], frames, pick["scene_id"])
                     env.capture(f"{tmp}/f{frames:05d}.png")
                     frames += 1
                     break
