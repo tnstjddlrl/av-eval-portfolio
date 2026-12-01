@@ -4,7 +4,7 @@ export const OUTCOME_LABEL: Record<Outcome, string> = {
   arrived: '도착',
   crash_vehicle: '차량 충돌',
   crash_object: '물체 충돌',
-  out_of_road: '도로 이탈',
+  out_of_road: '실선 침범·도로 이탈',
   timeout: '시간 초과',
 }
 export const SPLIT_LABEL: Record<Split, string> = { dev: '개발용', test: '시험용' }

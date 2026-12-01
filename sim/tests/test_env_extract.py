@@ -4,6 +4,7 @@ import math
 import numpy as np
 import pytest
 
+from avp.control import accel_to_throttle
 from avp.sim.extract import (
     STEER_SIGN,
     extract_frame,
@@ -88,3 +89,16 @@ def test_zero_traffic_scene_has_no_lead(md_env):  # Review Focus 4
 ])
 def test_outcome_priority(info, trunc, expected):
     assert outcome_from_info(info, trunc) == expected
+
+
+@pytest.mark.metadrive
+@pytest.mark.parametrize("target", [-1.5, -3.0, 1.0])
+def test_commanded_accel_is_achieved(md_env, target):
+    env = md_env("dev", "low", {"traffic_density": 0.0, "map": "SSSSSS"})
+    env.reset(seed=0)
+    while env.agent.speed < 10.0:
+        env.step([0.0, 1.0])
+    v0 = env.agent.speed
+    for _ in range(5):
+        env.step([0.0, accel_to_throttle(target)])
+    assert (env.agent.speed - v0) / 0.5 == pytest.approx(target, abs=0.5)

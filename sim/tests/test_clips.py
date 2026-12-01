@@ -18,7 +18,7 @@ def test_pick_hero_first_crash_first_offroad():
             row(10003, "crash_vehicle"), row(10004, "arrived", 50), row(10005, "arrived", 40)]
     picks = pick_clip_scenes(rows)
     assert [(p["scene_id"], p["reason"]) for p in picks] == [
-        ("test-mid-10005", "대표 장면"), ("test-mid-10001", "첫 차량 충돌"), ("test-mid-10002", "첫 도로 이탈")]
+        ("test-mid-10005", "대표 장면"), ("test-mid-10001", "첫 차량 충돌"), ("test-mid-10002", "첫 실선 침범·도로 이탈")]
     assert picks[0]["seed"] == 10005 and picks[0]["driver"] == "v1"
 
 

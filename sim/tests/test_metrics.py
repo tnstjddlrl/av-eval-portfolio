@@ -121,3 +121,19 @@ def test_aggregate_omits_missing_act_time():
     rows = [{k: v for k, v in r.items() if k != "act_ms_mean"} | {"driver": "reference"} for r in sample_rows()]
     allg = next(x for x in aggregate(rows)["groups"] if x["density"] == "all")
     assert "act_ms_mean" not in allg["means"]
+
+
+def test_p95_jerk_ignores_single_pedal_step():
+    # 100프레임 등속 중 한 번만 속도가 0.5 튐 → 최대 저크는 크지만 95% 값은 0
+    speeds = [10.0] * 100
+    speeds[50] = 10.5
+    fr = [_frame(i * 0.1, 0.0, 0.0, 0.0, v) for i, v in enumerate(speeds)]
+    m = episode_metrics(fr, 1.0, None, 0.1)
+    assert m["max_abs_jerk"] == pytest.approx(100.0)
+    assert m["p95_abs_jerk"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_aggregate_includes_p95_jerk():
+    rows = [r | {"p95_abs_jerk": 2.0} for r in sample_rows()]
+    allg = next(x for x in aggregate(rows)["groups"] if x["density"] == "all")
+    assert allg["means"]["p95_abs_jerk"]["value"] == pytest.approx(2.0)

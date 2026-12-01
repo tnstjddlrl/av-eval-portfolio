@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import { t } from './i18n'
 import { Layout } from './ui/Layout'
+import { RouteError } from './ui/RouteError'
 import { Loading } from './ui/Loading'
 import Home from './pages/Home'
 
@@ -16,13 +17,19 @@ const router = createBrowserRouter([
   {
     path: '/',
     element: <Layout />,
+    errorElement: <RouteError />,
     children: [
+      {
+        errorElement: <RouteError />,
+        children: [
       { index: true, element: <Home /> },
       { path: 'scorecard', element: page(<Scorecard />) },
       { path: 'scenes', element: page(<Scenes />) },
       { path: 'scenes/:sceneId', element: page(<SceneView />) },
       { path: 'about', element: page(<About />) },
       { path: '*', element: <p className="error-state">{t('notFound')}</p> },
+        ],
+      },
     ],
   },
 ])

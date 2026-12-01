@@ -68,7 +68,7 @@ export interface ScoreGroup {
   n: number
   rates: Record<Outcome | 'crash', Interval>
   means: Partial<
-    Record<'route_completion' | 'avg_speed_kmh' | 'duration_s' | 'max_abs_jerk' | 'max_abs_lat_acc' | 'act_ms_mean', Interval>
+    Record<'route_completion' | 'avg_speed_kmh' | 'duration_s' | 'max_abs_jerk' | 'p95_abs_jerk' | 'max_abs_lat_acc' | 'act_ms_mean', Interval>
   >
 }
 

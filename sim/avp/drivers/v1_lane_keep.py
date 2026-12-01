@@ -41,6 +41,6 @@ class V1LaneKeep:
         lead = lead_in_lane(env)
         gap, lead_speed = lead if lead is not None else (None, None)
         acc = idm_accel(a.speed, p.v0, gap, lead_speed, a_max=p.a_max, b=p.b, s0=p.s0, T=p.T)
-        action = [steer_to_action(delta, max_steer_rad(env), STEER_SIGN), accel_to_throttle(acc, p.a_max, p.b)]
+        action = [steer_to_action(delta, max_steer_rad(env), STEER_SIGN), accel_to_throttle(acc)]
         plan = tuple((float(x), float(y)) for x, y in path[:20]) if len(path) >= 2 else None
         return action, plan

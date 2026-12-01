@@ -23,7 +23,7 @@ function Table({ groups, labels }: { groups: ScoreGroup[]; labels: Record<string
           <tr>
             <th>운전자</th><th>교통량</th><th>n</th><th>충돌률</th><th>{OUTCOME_LABEL.out_of_road}</th>
             <th>{OUTCOME_LABEL.arrived}</th><th>{OUTCOME_LABEL.timeout}</th><th>경로 완주율</th><th>평균 속도 km/h</th>
-            <th>최대 저크 m/s³</th><th>계산 시간 ms</th>
+            <th>저크(95%) m/s³</th><th>계산 시간 ms</th>
           </tr>
         </thead>
         <tbody>
@@ -38,7 +38,7 @@ function Table({ groups, labels }: { groups: ScoreGroup[]; labels: Record<string
               <td>{iv(g.rates.timeout, (v) => pct(v))}</td>
               <td>{iv(g.means.route_completion, (v) => pct(v))}</td>
               <td>{iv(g.means.avg_speed_kmh, num(1))}</td>
-              <td>{iv(g.means.max_abs_jerk, num(1))}</td>
+              <td>{iv(g.means.p95_abs_jerk, num(1))}</td>
               <td>{iv(g.means.act_ms_mean, num(2))}</td>
             </tr>
           ))}

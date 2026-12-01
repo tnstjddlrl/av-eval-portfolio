@@ -115,10 +115,15 @@ def project_to_path(path: np.ndarray, pts: np.ndarray) -> np.ndarray:
     return np.stack([s, d], axis=1)
 
 
-def accel_to_throttle(a: float, a_max: float = 1.5, b: float = 3.0) -> float:
-    """가속도를 MetaDrive 가속/제동 행동(-1..1)으로 바꾼다."""
-    u = a / a_max if a >= 0 else a / b
-    return float(np.clip(u, -1.0, 1.0))
+# MetaDrive 0.4.3 DefaultVehicle 페달(행동) → 실제 가속도(m/s²) 측정표 (2026-12-01, 직선 도로·주변 차 없음,
+# 5·10·14 m/s에서 같은 값 → 속도 무관). 제동은 -0.3까지 거의 직선(약 16 m/s² 당 1)이고 그 뒤로 포화.
+PEDAL_U = np.array([-1.0, -0.5, -0.3, -0.2, -0.1, -0.05, 0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 1.0])
+PEDAL_A = np.array([-11.25, -7.9, -4.88, -3.25, -1.63, -0.81, -0.36, 0.14, 0.28, 0.55, 0.83, 1.38, 2.76])
+
+
+def accel_to_throttle(a: float) -> float:
+    """원하는 가속도(m/s²)가 실제로 나오도록 측정표를 거꾸로 써서 MetaDrive 가속/제동 행동(-1..1)을 정한다."""
+    return float(np.clip(np.interp(a, PEDAL_A, PEDAL_U), -1.0, 1.0))
 
 
 def steer_to_action(delta: float, max_steer_rad: float, sign: int) -> float:

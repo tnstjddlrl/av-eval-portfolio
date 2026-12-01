@@ -10,7 +10,8 @@ import numpy as np
 from avp.frames import Frame, Outcome
 
 CRASH_OUTCOMES = ("crash_vehicle", "crash_object")
-MEAN_KEYS = ("route_completion", "avg_speed_kmh", "duration_s", "max_abs_jerk", "max_abs_lat_acc", "act_ms_mean")
+MEAN_KEYS = ("route_completion", "avg_speed_kmh", "duration_s", "max_abs_jerk", "p95_abs_jerk", "max_abs_lat_acc",
+             "act_ms_mean")
 
 
 def _wrap(a: np.ndarray) -> np.ndarray:
@@ -30,12 +31,15 @@ def episode_metrics(
         "duration_s": float(len(frames) * dt),
         "max_abs_lat_acc": 0.0,
         "max_abs_jerk": 0.0,
+        "p95_abs_jerk": 0.0,  # 승차감: 한 번 튄 값(페달 한 번)에 휘둘리지 않는 대표값
     }
     if len(frames) >= 2:
         yaw_rate = _wrap(np.diff(h)) / dt
         m["max_abs_lat_acc"] = float(np.max(np.abs(v[1:] * yaw_rate)))
     if len(frames) >= 3:
-        m["max_abs_jerk"] = float(np.max(np.abs(np.diff(v, n=2)))) / (dt * dt)
+        jerk = np.abs(np.diff(v, n=2)) / (dt * dt)
+        m["max_abs_jerk"] = float(jerk.max())
+        m["p95_abs_jerk"] = float(np.percentile(jerk, 95))
     if act_ms is not None and len(act_ms) > 0:
         a = np.asarray(act_ms, dtype=float)
         m["act_ms_mean"] = float(a.mean())

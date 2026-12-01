@@ -74,9 +74,16 @@ def test_find_lead_ignores_beyond_range():
     assert find_lead(0.0, [(150.0, 0.0, 5.0)], half_width=1.75) is None
 
 
+def test_accel_to_throttle_inverts_measured_pedal_map():
+    # MetaDrive 0.4.3 측정표(페달 → 가속도)를 거꾸로: 표의 점은 그대로, 범위 밖은 ±1
+    assert accel_to_throttle(1.38) == pytest.approx(0.5)
+    assert accel_to_throttle(-3.25) == pytest.approx(-0.2)
+    assert accel_to_throttle(-1.63) == pytest.approx(-0.1)
+    assert accel_to_throttle(10.0) == 1.0 and accel_to_throttle(-20.0) == -1.0
+    assert 0.0 < accel_to_throttle(0.0) < 0.05  # 페달 0이면 -0.36으로 미끄러지므로 아주 약간 밟아야 0
+
+
 def test_action_mapping_clips():
-    assert accel_to_throttle(10.0) == 1.0 and accel_to_throttle(-1.5) == pytest.approx(-0.5)
-    assert accel_to_throttle(0.75) == pytest.approx(0.5)
     assert steer_to_action(1.0, max_steer_rad=0.5, sign=1) == 1.0
     assert steer_to_action(0.1, max_steer_rad=0.5, sign=-1) == pytest.approx(-0.2)
 

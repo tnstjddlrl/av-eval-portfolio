@@ -12,7 +12,7 @@ from pathlib import Path
 
 from avp.publish import pick_hero
 
-REASONS = (("crash_vehicle", "첫 차량 충돌"), ("out_of_road", "첫 도로 이탈"))
+REASONS = (("crash_vehicle", "첫 차량 충돌"), ("out_of_road", "첫 실선 침범·도로 이탈"))
 
 
 class ClipMismatch(RuntimeError):
