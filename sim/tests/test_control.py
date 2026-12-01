@@ -1,0 +1,81 @@
+"""MetaDrive 없는 제어 순수 함수 테스트."""
+import math
+
+import numpy as np
+import pytest
+
+from avp.control import accel_to_throttle, find_lead, idm_accel, pure_pursuit, steer_to_action
+
+STRAIGHT = np.array([[x, 0.0] for x in range(0, 60)], dtype=float)
+
+
+def test_pp_straight_path_zero_steer():
+    assert abs(pure_pursuit(0, 0, 0.0, 10.0, STRAIGHT)) < 1e-6
+
+
+def test_pp_target_on_left_steers_left():
+    path = np.array([[x, 0.05 * x * x] for x in np.linspace(0, 30, 60)])
+    assert pure_pursuit(0, 0, 0.0, 10.0, path) > 0
+
+
+def test_pp_heading_left_of_path_steers_right():
+    assert pure_pursuit(0, 0, 0.1, 10.0, STRAIGHT) < 0
+
+
+def test_pp_known_geometry():
+    # Ld = max(5, 0.8*10) = 8. 목표점 (8, 2)를 지나는 경로 → α = atan2(2, 8), δ = atan(2·2.5·sin α / Ld')
+    path = np.array([[8.0 * u, 2.0 * u] for u in np.linspace(0, 2, 41)])
+    target = path[np.argmax(np.hypot(path[:, 0], path[:, 1]) >= 8.0)]
+    ld = math.hypot(*target)
+    expected = math.atan(2 * 2.5 * math.sin(math.atan2(target[1], target[0])) / ld)
+    assert pure_pursuit(0, 0, 0.0, 10.0, path) == pytest.approx(expected, rel=1e-6)
+
+
+def test_pp_empty_or_behind_path_returns_zero():
+    assert pure_pursuit(0, 0, 0.0, 10.0, np.zeros((0, 2))) == 0.0
+    assert pure_pursuit(100, 0, 0.0, 10.0, STRAIGHT) == 0.0
+
+
+def test_pp_route_end_uses_last_point_ahead():
+    short = np.array([[1.0, 0.0], [2.0, 1.0]])  # 모두 Ld(=8m)보다 가까움
+    assert pure_pursuit(0, 0, 0.0, 10.0, short) > 0
+
+
+def test_idm_free_road_from_rest_is_a_max():
+    assert idm_accel(0.0, 14.0, None, None) == pytest.approx(1.5)
+
+
+def test_idm_at_target_speed_free_road_is_zero():
+    assert idm_accel(14.0, 14.0, None, None) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_idm_close_slow_lead_brakes_hard():
+    assert idm_accel(14.0, 14.0, gap=3.0, lead_speed=0.0) <= -3.0
+
+
+def test_idm_far_lead_same_speed_is_near_free_road():
+    assert idm_accel(10.0, 14.0, gap=500.0, lead_speed=10.0) == pytest.approx(idm_accel(10.0, 14.0, None, None), abs=0.01)
+
+
+def test_idm_overlapping_gap_is_finite():
+    assert math.isfinite(idm_accel(5.0, 14.0, gap=-1.0, lead_speed=0.0))
+
+
+def test_find_lead_none_when_no_others():
+    assert find_lead(0.0, [], half_width=1.75) is None
+
+
+def test_find_lead_picks_nearest_ahead_same_lane():
+    others = [(30.0, 0.2, 8.0), (15.0, 3.5, 5.0), (-10.0, 0.0, 9.0), (20.0, -0.5, 7.0)]
+    assert find_lead(0.0, others, half_width=1.75) == pytest.approx((15.5, 7.0))
+
+
+def test_find_lead_ignores_beyond_range():
+    assert find_lead(0.0, [(150.0, 0.0, 5.0)], half_width=1.75) is None
+
+
+def test_action_mapping_clips():
+    assert accel_to_throttle(10.0) == 1.0 and accel_to_throttle(-1.5) == pytest.approx(-0.5)
+    assert accel_to_throttle(0.75) == pytest.approx(0.5)
+    assert steer_to_action(1.0, max_steer_rad=0.5, sign=1) == 1.0
+    assert steer_to_action(0.1, max_steer_rad=0.5, sign=-1) == pytest.approx(-0.2)
