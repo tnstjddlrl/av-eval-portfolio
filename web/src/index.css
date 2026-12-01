@@ -1,0 +1,26 @@
+/* 디자인 토큰 — 임시 중립값. 시각 방향 결정(결정 기록 0003) 후 값만 바꾼다. */
+:root {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --text: #1c1c1a;
+  --muted: #6b6b66;
+  --accent: #2f5bd3;
+  --ok: #1f8a4c;
+  --bad: #c2412d;
+  --test-badge: #8a5a00;
+  --line: #d9d9d4;
+  --space: 8px;
+  --radius: 6px;
+  --font: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-family: var(--font);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.site-header { display: flex; flex-wrap: wrap; gap: calc(var(--space) * 2); align-items: center; padding: calc(var(--space) * 2); border-bottom: 1px solid var(--line); }
+.site-header nav { display: flex; flex-wrap: wrap; gap: calc(var(--space) * 2); }
+.site-header a { color: var(--muted); text-decoration: none; }
+.site-header a.active { color: var(--text); font-weight: 600; }
+.site-main { padding: calc(var(--space) * 2); max-width: 1200px; margin: 0 auto; }
+.error-state, .loading { padding: calc(var(--space) * 3); text-align: center; }
