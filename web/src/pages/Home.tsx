@@ -1,0 +1,90 @@
+import limitations from '../content/ko/limitations.md?raw'
+import { headlineGroup, pct, SPLIT_LABEL } from '../data/labels'
+import { dataBase, loadEpisode, loadIndex, loadMap, loadScorecard } from '../data/load'
+import type { IndexJson, ScorecardJson } from '../data/types'
+import { useData } from '../data/useData'
+import { t } from '../i18n'
+import { Player } from '../player/Player'
+import { Status } from '../ui/Status'
+
+function HeroPlayer({ sceneId, split }: { sceneId: string; split: string }) {
+  const state = useData(() => Promise.all([loadMap(sceneId), loadEpisode('v1', sceneId)]), [sceneId])
+  return (
+    <figure className="hero-player" data-testid="hero-player">
+      <Status state={state}>{([map, ep]) => <Player map={map} ep={ep} autoplay loop showCharts={false} />}</Status>
+      <figcaption className="note">{t('home.heroNote').replace('{split}', split)}</figcaption>
+    </figure>
+  )
+}
+
+function KeyNumbers({ sc }: { sc: ScorecardJson }) {
+  const g = headlineGroup(sc)
+  const limitLine = limitations.split('\n')[0]
+  if (!g) return null
+  const basis = g.split === 'test' ? `시험용 장면 ${g.n}개` : `${t('home.devBasis')} · ${g.n}개`
+  const rc = g.means.route_completion
+  return (
+    <section className="key-numbers" aria-label="핵심 숫자">
+      <div className="num" data-testid="key-number">
+        <b>{pct(g.rates.crash.value)}</b>
+        <span className="k">{t('home.crash')}</span>
+        <span className="d">{basis} · 95% 구간 {pct(g.rates.crash.lo, 0)}~{pct(g.rates.crash.hi, 0)}</span>
+      </div>
+      <div className="num" data-testid="key-number">
+        <b>{rc ? pct(rc.value) : '–'}</b>
+        <span className="k">{t('home.completion')}</span>
+        <span className="d">평균{rc ? ` · 95% 구간 ${pct(rc.lo, 0)}~${pct(rc.hi, 0)}` : ''}</span>
+      </div>
+      <div className="num limit" data-testid="key-number">
+        <span className="k">{t('home.limit')}</span>
+        <span className="d">{limitLine}</span>
+      </div>
+    </section>
+  )
+}
+
+function Clips({ index }: { index: IndexJson }) {
+  if (!index.clips.length) return null
+  return (
+    <section className="clips">
+      <h2>{t('home.clipsTitle')}</h2>
+      <p className="note">{t('home.clipsNote')}</p>
+      <div className="clip-row">
+        {index.clips.map((c) => (
+          <figure key={`${c.driver}-${c.scene_id}`} className="clip" data-testid="clip">
+            <video src={`${dataBase()}/${c.path}`} muted loop playsInline controls preload="metadata" />
+            <figcaption>
+              <a href={`/scenes/${c.scene_id}?driver=${c.driver}`}>{c.reason}</a> · {c.scene_id}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+export default function Home() {
+  const state = useData(() => Promise.all([loadIndex(), loadScorecard()]), [])
+  return (
+    <Status state={state}>
+      {([index, sc]) => (
+        <>
+          <section className="hero">
+            <div className="hero-copy">
+              <h1>{t('home.title')}</h1>
+              <p className="sub">{t('home.sub')}</p>
+            </div>
+            {index.hero_scene_id && (
+              <HeroPlayer
+                sceneId={index.hero_scene_id}
+                split={SPLIT_LABEL[index.scenes.find((s) => s.scene_id === index.hero_scene_id)?.split ?? 'dev']}
+              />
+            )}
+          </section>
+          <KeyNumbers sc={sc} />
+          <Clips index={index} />
+        </>
+      )}
+    </Status>
+  )
+}

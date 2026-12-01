@@ -1,0 +1,39 @@
+import aiDisclosure from '../content/ko/ai-disclosure.md?raw'
+import evaluation from '../content/ko/evaluation-method.md?raw'
+import limitations from '../content/ko/limitations.md?raw'
+import v1 from '../content/ko/v1-lane-keeping.md?raw'
+import { t } from '../i18n'
+import { Markdown } from '../ui/Markdown'
+
+export default function About() {
+  return (
+    <article className="about">
+      <h1>{t('about.title')}</h1>
+      <section>
+        <h2>v1 차선 유지</h2>
+        <Markdown source={v1} />
+      </section>
+      <section>
+        <h2>평가 방법</h2>
+        <Markdown source={evaluation} />
+      </section>
+      <section>
+        <h2>알려진 한계</h2>
+        <Markdown source={limitations} />
+      </section>
+      <section>
+        <h2>AI 사용 공개</h2>
+        <Markdown source={aiDisclosure} />
+      </section>
+      <section>
+        <h2>결정 기록</h2>
+        <ul>
+          {t('decisions').split('|').map((d) => (
+            <li key={d}>{d}</li>
+          ))}
+        </ul>
+        <p className="note">저장소의 docs/decisions/ 에 전문이 있습니다.</p>
+      </section>
+    </article>
+  )
+}

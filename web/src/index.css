@@ -35,3 +35,97 @@ body { margin: 0; }
 .site-header a.active { color: var(--text); font-weight: 600; }
 .site-main { padding: calc(var(--space) * 2); max-width: 1200px; margin: 0 auto; }
 .error-state, .loading { padding: calc(var(--space) * 3); text-align: center; }
+
+/* ── 레이아웃 (결정 기록 0003 "도로 도면": 굵은 먹선, 카드·그림자 없음) ── */
+body { line-height: 1.6; }
+.site-header { justify-content: space-between; padding: 18px 32px; border-bottom: 2px solid var(--ink); }
+.site-title { font-weight: 700; }
+.site-header a { padding-bottom: 2px; border-bottom: 3px solid transparent; }
+.site-header a.active { border-bottom-color: var(--yellow); }
+.site-main { padding: 32px; }
+h1 { font-size: 28px; line-height: 1.35; letter-spacing: -0.02em; margin: 0 0 12px; }
+h2 { font-size: 20px; margin: 32px 0 8px; }
+.note, .sub { color: var(--muted); font-size: 14px; }
+button { font: inherit; cursor: pointer; }
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+.prose { max-width: 70ch; }
+
+/* 첫 화면 */
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 32px; align-items: end; }
+.hero-copy h1 { font-size: 30px; }
+.hero-player { margin: 0; }
+.hero-player > .note { margin: 6px 0 0; }
+.key-numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 32px; padding-top: 16px; border-top: 2px solid var(--ink); }
+.num b { display: block; font-size: 44px; line-height: 1.1; font-weight: 700; }
+.num .k { display: block; font-weight: 700; margin-top: 6px; }
+.num .d { display: block; color: var(--muted); font-size: 14px; }
+.num.limit .k { color: var(--limit); font-size: 18px; margin-top: 0; }
+.num.limit .d { color: var(--ink); font-size: 15px; }
+.clips { margin-top: 40px; padding-top: 8px; border-top: 2px solid var(--ink); }
+.clip-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.clip { margin: 0; }
+.clip video { display: block; width: 100%; background: var(--ink); border: 2px solid var(--ink); }
+.clip figcaption { font-size: 14px; margin-top: 4px; }
+.clip.big video { max-height: 70vh; }
+
+/* 재생기 */
+.player { border: 2px solid var(--ink); background: var(--paper); }
+.scene { position: relative; aspect-ratio: 16 / 9; background: var(--map-bg); }
+.scene canvas { display: block; }
+.follow { position: absolute; right: 8px; top: 8px; background: var(--ink); color: var(--paper); border: 0; padding: 4px 10px; }
+.webgl-fallback { display: grid; place-items: center; height: 100%; color: var(--paper); padding: 16px; text-align: center; }
+.timeline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 12px; border-top: 2px solid var(--ink); }
+.timeline .play { background: var(--ink); color: var(--paper); border: 0; padding: 6px 14px; font-weight: 700; min-width: 64px; }
+.timeline .track { flex: 1 1 160px; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.timeline input[type='range'] { width: 100%; accent-color: var(--ego); }
+.end-marker { color: var(--bad); font-weight: 700; }
+.time { font-size: 13px; }
+.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 8px 12px; border-top: 2px solid var(--ink); }
+.chart { margin: 0; }
+.chart figcaption { font-size: 13px; font-weight: 700; }
+.chart svg { display: block; width: 100%; height: auto; touch-action: none; }
+.chart .grid { stroke: #c9cdc6; stroke-width: 1; }
+.chart .tick { fill: var(--muted); font-size: 11px; }
+.chart .series { fill: none; stroke: var(--ego); stroke-width: 2; stroke-linejoin: round; }
+.chart .series-dot { fill: var(--ego); }
+.chart .cursor { stroke: var(--ink); stroke-width: 1.5; }
+.chart .hover line { stroke: var(--muted); stroke-dasharray: 3 3; }
+.chart .hover circle { fill: var(--ego); stroke: var(--paper); stroke-width: 2; }
+.chart .hover text { fill: var(--ink); font-size: 12px; }
+
+/* 성적표 */
+.table-wrap { overflow-x: auto; border-top: 2px solid var(--ink); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #c9cdc6; white-space: nowrap; vertical-align: top; }
+thead th { font-weight: 700; border-bottom: 2px solid var(--ink); }
+tr.total { font-weight: 700; }
+td small { color: var(--muted); font-weight: 400; }
+.na { color: var(--muted); }
+
+/* 장면 목록·장면 화면 */
+.filters { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin: 8px 0 16px; }
+.filters label { display: grid; gap: 2px; font-size: 13px; color: var(--muted); }
+.filters select { font: inherit; padding: 4px 6px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+.count { color: var(--muted); font-size: 14px; }
+.scene-list { list-style: none; padding: 0; margin: 0; border-top: 2px solid var(--ink); }
+.scene-list li { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 0; border-bottom: 1px solid #c9cdc6; font-size: 14px; }
+.scene-list a { color: var(--ink); font-weight: 700; }
+.ok { color: var(--ok); }
+.bad { color: var(--bad); }
+.test-badge { color: var(--test-badge); font-size: 13px; border: 1.5px solid var(--test-badge); padding: 0 6px; }
+.has-clip { color: var(--ego); font-size: 13px; }
+.scene-meta { color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.toolbar button { background: var(--paper); color: var(--ink); border: 2px solid var(--ink); padding: 4px 10px; }
+.toolbar button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
+.toolbar .sep { width: 16px; }
+.result { font-weight: 700; margin: 4px 0 12px; }
+.about section { margin-bottom: 24px; }
+
+@media (max-width: 820px) {
+  .site-header, .site-main { padding-left: 16px; padding-right: 16px; }
+  .hero, .key-numbers, .charts { grid-template-columns: minmax(0, 1fr); }
+  .hero-copy h1 { font-size: 24px; }
+  .num b { font-size: 36px; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }

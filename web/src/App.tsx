@@ -1,7 +1,31 @@
+import { lazy, Suspense } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
+import { t } from './i18n'
 import { Layout } from './ui/Layout'
+import { Loading } from './ui/Loading'
+import Home from './pages/Home'
 
-const router = createBrowserRouter([{ path: '/', element: <Layout />, children: [{ index: true, element: <p>준비 중</p> }] }])
+const Scorecard = lazy(() => import('./pages/Scorecard'))
+const Scenes = lazy(() => import('./pages/Scenes'))
+const SceneView = lazy(() => import('./pages/SceneView'))
+const About = lazy(() => import('./pages/About'))
+
+const page = (el: React.ReactNode) => <Suspense fallback={<Loading />}>{el}</Suspense>
+
+const router = createBrowserRouter([
+  {
+    path: '/',
+    element: <Layout />,
+    children: [
+      { index: true, element: <Home /> },
+      { path: 'scorecard', element: page(<Scorecard />) },
+      { path: 'scenes', element: page(<Scenes />) },
+      { path: 'scenes/:sceneId', element: page(<SceneView />) },
+      { path: 'about', element: page(<About />) },
+      { path: '*', element: <p className="error-state">{t('notFound')}</p> },
+    ],
+  },
+])
 
 export default function App() {
   return <RouterProvider router={router} />

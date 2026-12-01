@@ -1,0 +1,96 @@
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { DENSITY_LABEL, isFailure, OUTCOME_LABEL, pct, SPLIT_LABEL, TEST_BADGE } from '../data/labels'
+import { loadIndex } from '../data/load'
+import type { Outcome } from '../data/types'
+import { useData } from '../data/useData'
+import { t } from '../i18n'
+import { Status } from '../ui/Status'
+
+export default function Scenes() {
+  const state = useData(loadIndex, [])
+  const [split, setSplit] = useState('all')
+  const [density, setDensity] = useState('all')
+  const [outcome, setOutcome] = useState('all')
+  return (
+    <Status state={state}>
+      {(index) => (
+        <SceneList index={index} filters={{ split, density, outcome }} set={{ setSplit, setDensity, setOutcome }} />
+      )}
+    </Status>
+  )
+}
+
+function SceneList({
+  index,
+  filters,
+  set,
+}: {
+  index: Awaited<ReturnType<typeof loadIndex>>
+  filters: { split: string; density: string; outcome: string }
+  set: { setSplit: (v: string) => void; setDensity: (v: string) => void; setOutcome: (v: string) => void }
+}) {
+  const rows = useMemo(
+    () =>
+      index.scenes.filter(
+        (s) =>
+          (filters.split === 'all' || s.split === filters.split) &&
+          (filters.density === 'all' || s.density === filters.density) &&
+          (filters.outcome === 'all' || s.results.v1?.outcome === filters.outcome),
+      ),
+    [index, filters],
+  )
+  const clipSet = new Set(index.clips.map((c) => `${c.driver}/${c.scene_id}`))
+  return (
+    <>
+      <h1>{t('scenes.title')}</h1>
+      <div className="filters">
+        <label>
+          분할
+          <select value={filters.split} onChange={(e) => set.setSplit(e.target.value)}>
+            <option value="all">전체</option>
+            <option value="test">{SPLIT_LABEL.test}</option>
+            <option value="dev">{SPLIT_LABEL.dev}</option>
+          </select>
+        </label>
+        <label>
+          교통량
+          <select value={filters.density} onChange={(e) => set.setDensity(e.target.value)}>
+            <option value="all">전체</option>
+            {(['low', 'mid', 'high'] as const).map((d) => (
+              <option key={d} value={d}>{DENSITY_LABEL[d]}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          v1 결과
+          <select value={filters.outcome} onChange={(e) => set.setOutcome(e.target.value)}>
+            <option value="all">전체</option>
+            {(Object.keys(OUTCOME_LABEL) as Outcome[]).map((o) => (
+              <option key={o} value={o}>{OUTCOME_LABEL[o]}</option>
+            ))}
+          </select>
+        </label>
+        <span className="count">{rows.length}개 장면</span>
+      </div>
+      <ul className="scene-list">
+        {rows.map((s) => {
+          const r = s.results.v1
+          return (
+            <li key={s.scene_id}>
+              <Link to={`/scenes/${s.scene_id}?driver=v1`}>{s.scene_id}</Link>
+              <span>{SPLIT_LABEL[s.split]} · 교통량 {DENSITY_LABEL[s.density]}</span>
+              {r && (
+                <span className={isFailure(r.outcome) ? 'bad' : 'ok'}>
+                  {isFailure(r.outcome) ? '✕' : '✓'} v1 {OUTCOME_LABEL[r.outcome]} · 완주 {pct(r.route_completion, 0)}
+                </span>
+              )}
+              {clipSet.has(`v1/${s.scene_id}`) && <span className="has-clip">MetaDrive 영상</span>}
+              {s.split === 'test' && <span className="test-badge">{TEST_BADGE}</span>}
+            </li>
+          )
+        })}
+      </ul>
+    </>
+  )
+}
