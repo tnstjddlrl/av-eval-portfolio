@@ -1,0 +1,74 @@
+"""평가 러너·CLI 테스트."""
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from avp.drivers.reference_idm import ReferenceIDM
+from avp.drivers.v1_lane_keep import V1LaneKeep
+from avp.frames import episode_to_json, read_gz_json
+from avp.runner import run_episode, run_suite, summarize
+
+SIM_DIR = Path(__file__).resolve().parents[1]
+
+
+def comparable(ep):
+    metrics = {k: v for k, v in ep.metrics.items() if not k.startswith("act_ms")}
+    return ep.outcome, len(ep.frames), metrics, [f.ego for f in ep.frames]
+
+
+@pytest.mark.metadrive
+def test_episode_has_frames_meta_and_outcome(md_env):
+    ep, m = run_episode(V1LaneKeep(), md_env("dev", "low"), "dev", "low", 0)
+    assert ep.meta.scene_id == "dev-low-00000" and ep.meta.driver == "v1" and ep.meta.dt == 0.1
+    assert ep.meta.metadrive_version == "0.4.3" and ep.meta.code_commit != ""
+    assert len(ep.frames) >= 2 and ep.frames[0].t == 0.0 and ep.frames[1].t == pytest.approx(0.1)
+    assert ep.frames[0].plan is not None and len(m.lines) > 0
+    assert ep.outcome in {"arrived", "crash_vehicle", "crash_object", "out_of_road", "timeout"}
+    assert "act_ms_mean" in ep.metrics and 0.0 <= ep.metrics["route_completion"] <= 1.0
+
+
+@pytest.mark.metadrive
+def test_reference_has_no_act_time_and_no_plan(md_env):
+    d = ReferenceIDM()
+    ep, _ = run_episode(d, md_env("dev", "low", d.env_config()), "dev", "low", 0)
+    assert "act_ms_mean" not in ep.metrics and all(f.plan is None for f in ep.frames)
+
+
+@pytest.mark.metadrive
+def test_same_seed_same_result(md_env):
+    a, _ = run_episode(V1LaneKeep(), md_env("dev", "mid"), "dev", "mid", 3)
+    md_env.close_all()
+    b, _ = run_episode(V1LaneKeep(), md_env("dev", "mid"), "dev", "mid", 3)
+    assert comparable(a) == comparable(b)
+
+
+@pytest.mark.metadrive
+def test_suite_result_independent_of_chunking(md_env, tmp_path):
+    # 한 워커가 시드 0~3을 차례로 돌린 결과의 시드 3 == 시드 3만 새로 돌린 결과 (워커 수와 무관)
+    run_suite("v1", "dev", ["mid"], tmp_path, workers=1, limit=4)
+    from_suite = read_gz_json(tmp_path / "runs" / "v1" / "dev-mid-00003.json.gz")
+    fresh, _ = run_episode(V1LaneKeep(), md_env("dev", "mid"), "dev", "mid", 3)
+    fresh_json = episode_to_json(fresh)
+    assert from_suite["outcome"] == fresh_json["outcome"]
+    assert from_suite["frames"]["ego"] == fresh_json["frames"]["ego"]
+    no_time = lambda m: {k: v for k, v in m.items() if not k.startswith("act_ms")}  # noqa: E731
+    assert no_time(from_suite["metrics"]) == no_time(fresh_json["metrics"])
+
+
+@pytest.mark.metadrive
+def test_suite_writes_episode_and_map_files_and_summary(tmp_path):
+    paths = run_suite("v1", "dev", ["low"], tmp_path, workers=2, limit=2)
+    assert sorted(p.name for p in paths) == ["dev-low-00000.json.gz", "dev-low-00001.json.gz"]
+    assert (tmp_path / "maps" / "dev-low-00000.json.gz").exists()
+    d = read_gz_json(paths[0])
+    assert d["meta"]["driver"] == "v1" and d["meta"]["metadrive_version"] == "0.4.3"
+    text = summarize(tmp_path)
+    assert "v1" in text and "dev" in text and "low" in text and "2" in text
+
+
+def test_cli_refuses_test_split_without_confirm():
+    r = subprocess.run([sys.executable, "-m", "avp", "run", "--driver", "v1", "--split", "test"],
+                       capture_output=True, text=True, cwd=SIM_DIR)
+    assert r.returncode == 2 and "--confirm-final" in r.stderr
