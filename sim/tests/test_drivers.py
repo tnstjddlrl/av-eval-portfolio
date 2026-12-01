@@ -1,0 +1,52 @@
+"""운전자(참고선 IDM, v1 차선 유지) 테스트."""
+import numpy as np
+import pytest
+
+from avp.drivers import DRIVERS
+from avp.drivers.reference_idm import ReferenceIDM
+from avp.drivers.v1_lane_keep import V1LaneKeep
+
+pytestmark = pytest.mark.metadrive
+
+
+def drive(md_env, driver, steps, extra=None, seed=0):
+    env = md_env("dev", "low", {**driver.env_config(), **(extra or {})})
+    env.reset(seed=seed)
+    driver.reset(env)
+    p0 = np.array(env.agent.position)
+    info = {}
+    for _ in range(steps):
+        action, _ = driver.act(env)
+        _, _, term, trunc, info = env.step(action)
+        if term or trunc:
+            break
+    return env, float(np.hypot(*(np.array(env.agent.position) - p0))), info
+
+
+def test_registry_has_both_drivers():
+    assert DRIVERS["reference"]().name == "reference" and DRIVERS["v1"]().name == "v1"
+    assert DRIVERS["reference"]().measures_act_time is False and DRIVERS["v1"]().measures_act_time is True
+
+
+def test_reference_idm_moves_forward(md_env):
+    _, dist, _ = drive(md_env, ReferenceIDM(), 100)
+    assert dist > 20.0
+
+
+def test_v1_drives_without_leaving_road(md_env):
+    _, dist, info = drive(md_env, V1LaneKeep(), 300)
+    assert dist > 50.0 and not info.get("out_of_road", False) and not info.get("crash_vehicle", False)
+
+
+def test_v1_reaches_target_speed_with_no_traffic(md_env):  # Review Focus 4
+    env, _, _ = drive(md_env, V1LaneKeep(), 150, extra={"traffic_density": 0.0})
+    assert abs(env.agent.speed_km_h - 50.0) < 8.0
+
+
+def test_v1_returns_plan_points(md_env):
+    env = md_env("dev", "low")
+    env.reset(seed=0)
+    d = V1LaneKeep()
+    d.reset(env)
+    _, plan = d.act(env)
+    assert plan is not None and 2 <= len(plan) <= 20
