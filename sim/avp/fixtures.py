@@ -1,0 +1,59 @@
+"""웹 테스트용 합성 데이터(MetaDrive 불필요). 장면 id는 'fixture-'로 시작해 실제 결과와 섞이지 않는다."""
+from __future__ import annotations
+
+import math
+import tempfile
+from pathlib import Path
+
+from avp.frames import (Agent, Ego, Episode, EpisodeMeta, Frame, Line, MapGeometry, episode_to_json, map_to_json,
+                        write_gz_json)
+from avp.metrics import episode_metrics
+from avp.publish import build_site_data
+
+DT = 0.1
+
+
+def _road_map(length: float) -> MapGeometry:
+    xs = [float(x) for x in range(0, int(length) + 1)]
+    edge_r = tuple((x, -1.75) for x in xs)
+    lane_div = tuple((x, 1.75) for x in xs)
+    edge_l = tuple((x, 5.25) for x in xs)
+    return MapGeometry(lines=(Line("edge", edge_r), Line("broken", lane_div), Line("edge", edge_l)))
+
+
+def _episode(scene_id, split, density, seed, driver, n, n_others, outcome) -> Episode:
+    frames = []
+    for i in range(n):
+        t = i * DT
+        v = 10.0
+        x, y = v * t, 0.3 * math.sin(t / 3.0)
+        ego = Ego(x=x, y=y, heading=0.1 * math.cos(t / 3.0), speed=v, steer=0.05 * math.cos(t), throttle=0.1)
+        others = tuple(Agent(id=k, x=20.0 + 15.0 * k + 8.0 * t, y=3.5 * (k % 2), heading=0.0, length=4.5, width=1.85,
+                             speed=8.0) for k in range(n_others))
+        plan = None if driver == "reference" else tuple((x + j, y) for j in range(20))
+        frames.append(Frame(t=t, ego=ego, others=others, plan=plan))
+    rc = 1.0 if outcome == "arrived" else 0.05
+    act = None if driver == "reference" else [1.0] * n
+    meta = EpisodeMeta(scene_id=scene_id, split=split, density=density, seed=seed, driver=driver,
+                       driver_version="metadrive-0.4.3-idm" if driver == "reference" else "1.0.0-dev", dt=DT,
+                       metadrive_version="0.4.3", code_commit="fixture")
+    return Episode(meta=meta, frames=tuple(frames), outcome=outcome, metrics=episode_metrics(frames, rc, act, DT))
+
+
+SCENES = [
+    # (scene_id, split, density, seed, 프레임 수, 주변 차 수, 결과)
+    ("fixture-dev-low-00000", "dev", "low", 0, 120, 0, "arrived"),
+    ("fixture-dev-mid-00001", "dev", "mid", 1, 2, 2, "crash_vehicle"),
+    ("fixture-test-mid-00002", "test", "mid", 2, 150, 3, "arrived"),
+]
+
+
+def write_fixture_dataset(out_dir: Path) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        data = Path(tmp)
+        for sid, split, density, seed, n, n_others, outcome in SCENES:
+            for driver in ("reference", "v1"):
+                ep = _episode(sid, split, density, seed, driver, n, n_others, outcome)
+                write_gz_json(episode_to_json(ep), data / "runs" / driver / f"{sid}.json.gz")
+            write_gz_json(map_to_json(_road_map(max(30.0, n * DT * 10.0 + 20.0))), data / "maps" / f"{sid}.json.gz")
+        build_site_data(data, Path(out_dir))

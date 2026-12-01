@@ -1,4 +1,4 @@
-"""명령줄: python -m avp {run, summary}"""
+"""명령줄: python -m avp {run, summary, publish, fixture}"""
 from __future__ import annotations
 
 import argparse
@@ -27,6 +27,14 @@ def main(argv: list[str] | None = None) -> int:
     summary = sub.add_parser("summary", help="결과 요약 표")
     summary.add_argument("--data", default="../data")
 
+    publish = sub.add_parser("publish", help="웹사이트용 데이터 묶음 만들기")
+    publish.add_argument("--data", default="../data")
+    publish.add_argument("--out", default="../web/public/data")
+    publish.add_argument("--others-hz", type=float, default=None, help="공개용 사본의 주변 차 기록 주기(Hz)")
+
+    fixture = sub.add_parser("fixture", help="웹 테스트용 합성 데이터 묶음 만들기")
+    fixture.add_argument("--out", default="../web/e2e/fixtures/data")
+
     args = parser.parse_args(argv)
     if args.cmd == "run":
         if args.split == "test" and not args.confirm_final:
@@ -43,6 +51,16 @@ def main(argv: list[str] | None = None) -> int:
         from avp.runner import summarize
 
         print(summarize(Path(args.data)))
+    elif args.cmd == "publish":
+        from avp.publish import build_site_data
+
+        build_site_data(Path(args.data), Path(args.out), others_hz=args.others_hz)
+        print(f"사이트 데이터 → {args.out}")
+    elif args.cmd == "fixture":
+        from avp.fixtures import write_fixture_dataset
+
+        write_fixture_dataset(Path(args.out))
+        print(f"합성 픽스처 → {args.out}")
     return 0
 
 

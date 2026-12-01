@@ -1,0 +1,84 @@
+"""러너 결과(runs/, maps/)를 웹사이트가 읽는 데이터 묶음으로 만든다."""
+from __future__ import annotations
+
+import json
+import shutil
+from collections import Counter
+from collections.abc import Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+
+from avp.frames import read_gz_json, write_gz_json
+from avp.metrics import aggregate
+
+LABELS = {
+    "reference": "참고선 (MetaDrive 내장 IDM, 내 버전 아님)",
+    "v1": "v1 차선 유지",
+}
+
+
+def pick_hero(rows: Sequence[dict]) -> str | None:
+    """대표 장면: v1 · 시험용(없으면 개발용) · 교통량 중간 · 도착한 장면 중 소요 시간이 중앙값(짝수면 작은 쪽).
+
+    잘 나온 장면을 골라 보여주지 않으려고 규칙으로 자동 선택한다.
+    """
+    v1 = [r for r in rows if r["driver"] == "v1" and r["density"] == "mid" and r["outcome"] == "arrived"]
+    split = "test" if any(r["split"] == "test" for r in rows if r["driver"] == "v1") else "dev"
+    cand = sorted((r for r in v1 if r["split"] == split), key=lambda r: (r["duration_s"], r["scene_id"]))
+    if not cand:
+        return None
+    return cand[(len(cand) - 1) // 2]["scene_id"]
+
+
+def _prepare_out(out_dir: Path) -> None:
+    """출력 폴더는 비어 있거나 이전 묶음(index.json 있음)일 때만 지우고 다시 만든다."""
+    if out_dir.exists() and any(out_dir.iterdir()):
+        if not (out_dir / "index.json").exists():
+            raise ValueError(f"{out_dir}는 비어 있지 않고 이전 사이트 묶음도 아닙니다. 다른 경로를 지정하세요.")
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+
+def _thin_others(ep: dict, others_hz: float) -> dict:
+    """공개용 사본에서 주변 차를 others_hz 주기로만 남긴다(빠진 프레임은 null → 웹이 앞뒤로 보간)."""
+    step = max(1, round(1.0 / (ep["meta"]["dt"] * others_hz)))
+    ep["frames"]["others"] = [o if i % step == 0 else None for i, o in enumerate(ep["frames"]["others"])]
+    return ep
+
+
+def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = None) -> None:
+    data_dir, out_dir = Path(data_dir), Path(out_dir)
+    episodes = sorted(data_dir.glob("runs/*/*.json.gz"))
+    _prepare_out(out_dir)
+    rows, versions, scenes = [], {}, {}
+    for path in episodes:
+        ep = read_gz_json(path)
+        m = ep["meta"]
+        rows.append({"scene_id": m["scene_id"], "driver": m["driver"], "split": m["split"], "density": m["density"],
+                     "outcome": ep["outcome"], **ep["metrics"]})
+        versions.setdefault(m["driver"], Counter())[m["driver_version"]] += 1
+        sc = scenes.setdefault(m["scene_id"], {"scene_id": m["scene_id"], "split": m["split"],
+                                               "density": m["density"], "seed": m["seed"], "results": {}})
+        sc["results"][m["driver"]] = {"outcome": ep["outcome"], "route_completion": ep["metrics"]["route_completion"],
+                                      "duration_s": ep["metrics"]["duration_s"]}
+        dest = out_dir / "episodes" / m["driver"] / path.name
+        if others_hz:
+            write_gz_json(_thin_others(ep, others_hz), dest)
+        else:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dest)
+    for sid in scenes:
+        src = data_dir / "maps" / f"{sid}.json.gz"
+        if src.exists():
+            (out_dir / "maps").mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, out_dir / "maps" / src.name)
+    index = {
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "drivers": [{"name": d, "version": c.most_common(1)[0][0], "label": LABELS.get(d, d)}
+                    for d, c in sorted(versions.items())],
+        "hero_scene_id": pick_hero(rows),
+        "scenes": [scenes[k] for k in sorted(scenes)],
+    }
+    (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    (out_dir / "scorecard.json").write_text(json.dumps(aggregate(rows), ensure_ascii=False, separators=(",", ":")),
+                                            "utf-8")
