@@ -105,3 +105,31 @@ def test_project_to_path_follows_corner():
     sd = project_to_path(corner, np.array([[9.0, 5.0], [11.0, 5.0]]))
     assert sd[0] == pytest.approx([15.0, 1.0])
     assert sd[1] == pytest.approx([15.0, -1.0])
+
+
+def test_rear_axle_is_behind_center_along_heading():
+    from avp.control import rear_axle
+
+    assert rear_axle(10.0, 5.0, 0.0, 1.4) == pytest.approx((8.6, 5.0))
+    assert rear_axle(0.0, 0.0, math.pi / 2, 2.0) == pytest.approx((0.0, -2.0), abs=1e-9)
+
+
+def test_curve_speed_limit_straight_is_unbounded():
+    from avp.control import curve_speed_limit
+
+    assert curve_speed_limit(STRAIGHT, a_lat_max=2.0) == math.inf
+
+
+def test_curve_speed_limit_on_circle():
+    from avp.control import curve_speed_limit
+
+    r = 20.0
+    th = np.arange(0, 2.0, 1.0 / r)  # 1m 간격
+    circle = np.stack([r * np.sin(th), r - r * np.cos(th)], axis=1)
+    assert curve_speed_limit(circle, a_lat_max=2.0) == pytest.approx(math.sqrt(2.0 * r), rel=0.05)
+
+
+def test_curve_speed_limit_too_short_path():
+    from avp.control import curve_speed_limit
+
+    assert curve_speed_limit(np.array([[0.0, 0.0], [1.0, 0.0]]), a_lat_max=2.0) == math.inf

@@ -11,6 +11,30 @@ from collections.abc import Sequence
 import numpy as np
 
 
+def rear_axle(x: float, y: float, heading: float, rear_offset: float) -> tuple[float, float]:
+    """차체 중심 (x, y)에서 진행 방향 반대로 rear_offset만큼 뒤 = 뒷바퀴 축 (Pure Pursuit 기준점)."""
+    return x - rear_offset * math.cos(heading), y - rear_offset * math.sin(heading)
+
+
+def curve_speed_limit(path: np.ndarray, a_lat_max: float, preview_m: float = 40.0, span: int = 3) -> float:
+    """앞쪽 경로(1m 간격 점)의 최대 곡률 κ로 횡가속도 한계를 넘지 않는 속도 √(a_lat_max / κ). 곡선이 없으면 inf.
+
+    곡률은 span 간격의 세 점으로 만든 삼각형의 외접원(Menger 곡률)으로 구한다.
+    """
+    pts = np.asarray(path, dtype=float).reshape(-1, 2)[: int(preview_m) + 1]
+    if len(pts) < 2 * span + 1:
+        return math.inf
+    a, b, c = pts[: -2 * span], pts[span:-span], pts[2 * span:]
+    ab = np.hypot(*(b - a).T)
+    bc = np.hypot(*(c - b).T)
+    ca = np.hypot(*(a - c).T)
+    cross = np.abs((b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0])  # = 2 × 삼각형 넓이
+    denom = ab * bc * ca
+    kappa = np.where(denom > 1e-9, 2.0 * cross / np.where(denom > 1e-9, denom, 1.0), 0.0)
+    k = float(kappa.max())
+    return math.inf if k < 1e-6 else math.sqrt(a_lat_max / k)
+
+
 def pure_pursuit(
     x: float,
     y: float,

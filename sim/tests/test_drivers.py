@@ -50,3 +50,21 @@ def test_v1_returns_plan_points(md_env):
     d.reset(env)
     _, plan = d.act(env)
     assert plan is not None and 2 <= len(plan) <= 20
+
+
+def test_v1_params_from_strings_and_version_tag():
+    from avp.drivers.v1_lane_keep import V1Params, parse_v1_params
+
+    p = parse_v1_params(["k_lookahead=0.5", "a_lat_max=2.0"])
+    assert p == V1Params(k_lookahead=0.5, a_lat_max=2.0)
+    assert V1LaneKeep(p).version.endswith("+a_lat_max=2.0,k_lookahead=0.5")
+    assert V1LaneKeep().version == V1LaneKeep.version
+
+
+def test_v1_uses_vehicle_rear_axle_and_wheelbase(md_env):
+    env = md_env("dev", "low")
+    env.reset(seed=0)
+    d = V1LaneKeep()
+    d.reset(env)
+    assert d.wheelbase == pytest.approx(1.05234 + 1.4166)
+    assert d.rear_offset == pytest.approx(1.4166)

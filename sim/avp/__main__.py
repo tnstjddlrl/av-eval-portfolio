@@ -23,6 +23,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--workers", type=int, default=6)
     run.add_argument("--confirm-final", action="store_true", help="시험용 세트 실행 확인(버전 확정 때만)")
     run.add_argument("--out", default="../data")
+    run.add_argument("--v1", nargs="*", default=None, metavar="키=값",
+                     help="v1 실험 설정 (예: k_lookahead=0.5 a_lat_max=2.0). 결과 버전에 표시됨 — 실험은 --out ../data-exp/<이름>로")
 
     summary = sub.add_parser("summary", help="결과 요약 표")
     summary.add_argument("--data", default="../data")
@@ -50,9 +52,17 @@ def main(argv: list[str] | None = None) -> int:
         bad = [d for d in densities if d not in DENSITY]
         if bad:
             parser.error(f"알 수 없는 교통량: {', '.join(bad)} (low, mid, high 중에서)")
+        if args.v1:
+            from avp.drivers.v1_lane_keep import parse_v1_params
+
+            try:
+                parse_v1_params(args.v1)
+            except ValueError as e:
+                parser.error(str(e))
         from avp.runner import run_suite
 
-        paths = run_suite(args.driver, args.split, densities, Path(args.out), workers=args.workers, limit=args.limit)
+        paths = run_suite(args.driver, args.split, densities, Path(args.out), workers=args.workers, limit=args.limit,
+                          driver_params=args.v1)
         print(f"{len(paths)}개 장면 완료 → {Path(args.out) / 'runs' / args.driver}")
     elif args.cmd == "summary":
         from avp.runner import summarize

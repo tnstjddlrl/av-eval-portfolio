@@ -61,15 +61,26 @@ def run_episode(driver: Driver, env, split: str, density: str, seed: int) -> tup
     return Episode(meta=meta, frames=tuple(frames), outcome=outcome, metrics=metrics), geometry
 
 
-def _run_chunk(job: tuple[str, str, str, list[int], str]) -> list[str]:
+def make_driver(name: str, params: Sequence[str] | None = None) -> Driver:
+    """운전자 만들기. params는 v1 실험 설정(["k_lookahead=0.5", ...])."""
+    if params:
+        if name != "v1":
+            raise ValueError("실험 설정(--v1)은 v1에만 쓸 수 있습니다")
+        from avp.drivers.v1_lane_keep import V1LaneKeep, parse_v1_params
+
+        return V1LaneKeep(parse_v1_params(list(params)))
+    return DRIVERS[name]()
+
+
+def _run_chunk(job: tuple) -> list[str]:
     """워커 하나가 맡은 시드들을 차례로 돌린다.
 
     장면마다 env를 새로 만든다: MetaDrive(Bullet 물리)는 reset 뒤에도 이전 장면의 상태가 조금 남아,
     env를 재사용하면 결과가 앞서 돌린 장면(= 워커 수)에 따라 미세하게 달라진다. 생성 비용은 약 0.1초.
     """
-    driver_name, split, density, seeds, out = job
+    driver_name, split, density, seeds, out, params = job
     out_dir = Path(out)
-    driver = DRIVERS[driver_name]()
+    driver = make_driver(driver_name, params)
     written = []
     for seed in seeds:
         env = make_env(split, density, driver.env_config())
@@ -87,14 +98,15 @@ def _run_chunk(job: tuple[str, str, str, list[int], str]) -> list[str]:
 
 
 def run_suite(driver_name: str, split: str, densities: Sequence[str], out_dir: Path, workers: int = 6,
-              limit: int | None = None) -> list[Path]:
+              limit: int | None = None, driver_params: Sequence[str] | None = None) -> list[Path]:
     """평가 세트를 병렬로 돌린다. limit은 (split, density) 조합마다 앞에서 N개 시드."""
     seeds_by_density = {d: list(SPLIT_SEEDS[split])[:limit] for d in densities}
     total = sum(len(s) for s in seeds_by_density.values())
     if total == 0:
         return []
     size = max(1, math.ceil(total / max(1, workers)))
-    jobs = [(driver_name, split, d, seeds[i:i + size], str(out_dir))
+    params = list(driver_params or [])
+    jobs = [(driver_name, split, d, seeds[i:i + size], str(out_dir), params)
             for d, seeds in seeds_by_density.items() for i in range(0, len(seeds), size)]
     ctx = multiprocessing.get_context("spawn")
     with ctx.Pool(min(workers, len(jobs)), maxtasksperchild=1) as pool:

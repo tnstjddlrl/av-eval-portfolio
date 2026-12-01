@@ -72,3 +72,15 @@ def test_cli_refuses_test_split_without_confirm():
     r = subprocess.run([sys.executable, "-m", "avp", "run", "--driver", "v1", "--split", "test"],
                        capture_output=True, text=True, cwd=SIM_DIR)
     assert r.returncode == 2 and "--confirm-final" in r.stderr
+
+
+@pytest.mark.metadrive
+def test_suite_passes_v1_params_and_tags_version(tmp_path):
+    paths = run_suite("v1", "dev", ["low"], tmp_path, workers=1, limit=1, driver_params=["k_lookahead=0.5"])
+    assert read_gz_json(paths[0])["meta"]["driver_version"].endswith("+k_lookahead=0.5")
+
+
+def test_cli_rejects_unknown_v1_param():
+    r = subprocess.run([sys.executable, "-m", "avp", "run", "--driver", "v1", "--split", "dev", "--v1", "nope=1"],
+                       capture_output=True, text=True, cwd=SIM_DIR)
+    assert r.returncode == 2 and "알 수 없는 v1 설정" in r.stderr
