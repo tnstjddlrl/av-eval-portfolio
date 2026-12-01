@@ -17,7 +17,7 @@ class V1Params:
     b: float = 3.0
     s0: float = 2.0
     T: float = 1.5
-    a_lat_max: float | None = None  # 곡선 앞 감속(횡가속도 한계 m/s²). None이면 끔
+    a_lat_max: float | None = 2.0  # 곡선 앞 감속(횡가속도 한계 m/s²). None이면 끔 — 결정 기록 0002
 
 
 def parse_v1_params(items: list[str]) -> V1Params:

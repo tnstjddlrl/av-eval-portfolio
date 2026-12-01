@@ -39,7 +39,8 @@ def test_v1_drives_without_leaving_road(md_env):
 
 
 def test_v1_reaches_target_speed_with_no_traffic(md_env):  # Review Focus 4
-    env, _, _ = drive(md_env, V1LaneKeep(), 150, extra={"traffic_density": 0.0})
+    # 곡선 앞 감속이 끼지 않도록 직선 지도에서 (앞차 없음 → 목표 속도)
+    env, _, _ = drive(md_env, V1LaneKeep(), 150, extra={"traffic_density": 0.0, "map": "SSSSSS"})
     assert abs(env.agent.speed_km_h - 50.0) < 8.0
 
 
@@ -55,9 +56,10 @@ def test_v1_returns_plan_points(md_env):
 def test_v1_params_from_strings_and_version_tag():
     from avp.drivers.v1_lane_keep import V1Params, parse_v1_params
 
-    p = parse_v1_params(["k_lookahead=0.5", "a_lat_max=2.0"])
-    assert p == V1Params(k_lookahead=0.5, a_lat_max=2.0)
-    assert V1LaneKeep(p).version.endswith("+a_lat_max=2.0,k_lookahead=0.5")
+    p = parse_v1_params(["k_lookahead=0.5", "a_lat_max=3.0"])
+    assert p == V1Params(k_lookahead=0.5, a_lat_max=3.0)
+    assert V1LaneKeep(p).version.endswith("+a_lat_max=3.0,k_lookahead=0.5")
+    assert parse_v1_params(["a_lat_max=none"]).a_lat_max is None
     assert V1LaneKeep().version == V1LaneKeep.version
 
 
@@ -68,3 +70,9 @@ def test_v1_uses_vehicle_rear_axle_and_wheelbase(md_env):
     d.reset(env)
     assert d.wheelbase == pytest.approx(1.05234 + 1.4166)
     assert d.rear_offset == pytest.approx(1.4166)
+
+
+def test_v1_default_slows_for_curves():
+    from avp.drivers.v1_lane_keep import V1Params
+
+    assert V1Params().a_lat_max == 2.0  # 결정 기록 0002: 개발용 세트 비교로 곡선 앞 감속을 기본으로
