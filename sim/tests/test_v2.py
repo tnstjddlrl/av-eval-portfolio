@@ -1,4 +1,5 @@
 """v2 Frenet 운전자 (MetaDrive)."""
+import math
 from unittest.mock import patch
 
 import pytest
@@ -159,3 +160,21 @@ def test_lane_options_pair_offsets_with_lane_numbers(md_env):
     assert [d for d, _ in opts] == lane_offsets(env, path)
     assert abs(dict((i, d) for d, i in opts)[cur] - d0) < 0.5  # 현재 차선 번호 ↔ 내 위치
     assert all(abs(i - cur) <= 1 for _, i in opts)
+
+
+def test_v2_lane_change_is_smooth(md_env):
+    # 변경은 안전 검사를 통과한 3~5초 궤적 그대로 — 차선 방향과의 각도 차가 0.2rad(약 11°)를 넘지 않는다
+    env = md_env("dev", "low", {"traffic_density": 0.0})
+    env.reset(seed=62)
+    d = V2Frenet()
+    d.reset(env)
+    worst = 0.0
+    for _ in range(360):
+        a = env.agent
+        lon = a.lane.local_coordinates(a.position)[0]
+        err = (a.heading_theta - a.lane.heading_theta_at(lon) + math.pi) % (2 * math.pi) - math.pi
+        worst = max(worst, abs(err))
+        _, _, term, trunc, _ = env.step(d.act(env)[0])
+        if term or trunc:
+            break
+    assert worst < 0.2, worst

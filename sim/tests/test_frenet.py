@@ -94,3 +94,11 @@ def test_touches_lines_finds_a_line_across_the_path():
     assert touches_lines(xy, across, clearance=1.05)
     assert not touches_lines(xy, beside, clearance=1.05)
     assert not touches_lines(xy, np.zeros((0, 2)), clearance=1.05)
+
+
+def test_lane_change_needs_a_bigger_gap_than_lane_keeping():
+    # 왼쪽 차선 8m 뒤에 같은 속도로 오는 차: 차선 유지 기준(5.5m)이면 끼어들 수 있지만, 변경 기준(10m)이면 안 됨
+    cands = generate(0, 12, 0, 0, 0, 0, d_targets=[0.0, 3.5], v_targets=[3, 12], horizons=[3])
+    pred = predict([(25.0, 0.0, 3.0), (-8.0, 3.5, 12.0)], cands[0].t)
+    assert select(cands, pred, d_current=0.0, v_desired=14.0, change_length=5.5).d_target == 3.5
+    assert select(cands, pred, d_current=0.0, v_desired=14.0, change_length=10.0).d_target == 0.0

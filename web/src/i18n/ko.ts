@@ -37,7 +37,7 @@ export const ko = {
   'scenes.title': '장면',
   'about.title': '설명',
   'notFound': '없는 페이지입니다',
-  'decisions': '0001 프레임·에피소드 파일 형식|0002 v1 차선 유지: Pure Pursuit + IDM|0003 사이트 시각 방향: 도로 도면|0004 Vercel 정적 배포와 브라우저 gzip 풀기|0005 v2 차선 변경·회피: Frenet 후보 궤적 + 비용 선택',
+  'decisions': '0001 프레임·에피소드 파일 형식|0002 v1 차선 유지: Pure Pursuit + IDM|0003 사이트 시각 방향: 도로 도면|0004 Vercel 정적 배포와 브라우저 gzip 풀기|0005 v2 차선 변경·회피: Frenet 후보 궤적 + 비용 선택|0006 지도 결함(실선이 길을 가로막음) 검사와 v2 차선 변경 수정',
 } as const
 
 export type MessageKey = keyof typeof ko

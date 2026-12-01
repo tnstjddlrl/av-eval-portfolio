@@ -98,13 +98,18 @@ class Weights:
 
 
 def select(cands: list[Candidate], pred: np.ndarray, d_current: float, v_desired: float,
-           a_limits: tuple[float, float] = (-6.0, 3.0), w: Weights = Weights()) -> Candidate | None:
-    """가속도 한계 밖·뒤로 가는·충돌하는 후보를 빼고 비용이 가장 낮은 후보. 없으면 None (상위에서 비상 감속)."""
+           a_limits: tuple[float, float] = (-6.0, 3.0), w: Weights = Weights(),
+           change_length: float = 5.5) -> Candidate | None:
+    """가속도 한계 밖·뒤로 가는·충돌하는 후보를 빼고 비용이 가장 낮은 후보. 없으면 None (상위에서 비상 감속).
+
+    change_length: 차선을 바꾸는 후보의 앞뒤 충돌 검사 길이(유지 후보는 5.5m). 옆 차선 차 바로 앞뒤로 끼어들지 않게.
+    """
     best: Candidate | None = None
     for c in cands:
         if c.a.min() < a_limits[0] - 1e-9 or c.a.max() > a_limits[1] + 1e-9 or c.v.min() < -0.1:
             continue
-        if collides(c, pred):
+        changing = abs(c.d_target - d_current) > 0.5
+        if collides(c, pred, length=change_length if changing else 5.5):
             continue
         dt = float(c.t[1] - c.t[0]) if len(c.t) > 1 else 0.1
         c.cost = (w.lat_jerk * c.jerk_lat + w.lon_jerk * c.jerk_lon + w.speed * (v_desired - c.v_target) ** 2

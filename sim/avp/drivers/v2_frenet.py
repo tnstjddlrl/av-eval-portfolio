@@ -26,6 +26,7 @@ class V2Params:
     min_lookahead: float = 5.0
     lane_change: float = 2.0  # 비용 가중치: 차선 변경
     speed: float = 1.0  # 비용 가중치: 원하는 속도와의 차이
+    change_length: float = 10.0  # 차선 변경 후보의 앞뒤 충돌 검사 길이 m (유지 후보는 5.5m)
 
 
 class V2Frenet:
@@ -79,24 +80,32 @@ class V2Frenet:
         # 비용의 '차선 변경' 기준: 변경 중이면 목표 차선 → 도중에 원래 차선으로 되돌아가지 않게(히스테리시스)
         d_current = lane_d.get(self.commit, lane_d.get(cur, min(offsets, key=lambda o: abs(o - d0))))
         v_desired = min(p.v0, curve_speed_limit(path, p.a_lat_max))
-        # 옆 속도(dd0)를 계획에 넣으면 목표점이 지금의 쏠림을 따라가 교정이 약해진다(커브에서 이탈) →
-        # 계획은 위치 오차(d0)만으로 세우고, 방향 오차는 Pure Pursuit의 기하 계산이 바로잡게 한다.
-        cands = generate(0.0, v, 0.0, d0, 0.0, 0.0, offsets, [v_desired * k for k in p.v_steps], p.horizons)
+        # 옆 속도(dd0): 차선 유지 중에는 0으로 둔다(넣으면 목표점이 지금의 쏠림을 따라가 커브에서 교정이 약해짐).
+        # 차선 변경 중에는 실제 옆 속도를 넣어, 이미 시작한 변경을 이어서 계획한다(매번 0에서 다시 세우면 끝나지 않음).
+        dd0 = 0.0
+        if self.commit is not None:
+            k = min(1, len(path) - 1)
+            psi = float(np.arctan2(path[k, 1] - path[0, 1], path[k, 0] - path[0, 0]))
+            dd0 = v * float(np.sin(a.heading_theta - psi))
+        cands = generate(0.0, v, 0.0, d0, dd0, 0.0, offsets, [v_desired * k for k in p.v_steps], p.horizons)
         cands = [c for c in cands if not touches_lines(to_xy(path, c.s, c.d), self.solid_pts, self.clearance)]
         if not cands:  # 모든 후보가 실선을 밟음 → 비상 감속
             return [self._steer(env, path), accel_to_throttle(-p.emergency_decel)], tuple(map(tuple, path[:20]))
         pred = predict_xy(others_state(env), cands[0].t, path)  # 실제 진행 방향대로 예측
-        best = select(cands, pred, d_current=d_current, v_desired=v_desired, w=self.weights)
+        best = select(cands, pred, d_current=d_current, v_desired=v_desired, w=self.weights,
+                      change_length=p.change_length)
         if best is None:  # 모든 후보가 막힘 → 현재 차선을 따라 비상 감속 (Review Focus 2)
             return [self._steer(env, path), accel_to_throttle(-p.emergency_decel)], tuple(map(tuple, path[:20]))
         xy = to_xy(path, best.s, best.d)
         target = min(opts, key=lambda o: abs(o[0] - best.d_target))[1]
         self.commit = target if target != cur else None
-        # 추종은 늘 목표 차선 중심선: 매 순간 옆 속도 0에서 다시 세우는 5차 다항식은 처음 1~2초가 거의 평평해서,
-        # 그것을 따라가면 커브에서 교정이 약하고(차선 유지) 옆 차선으로 넘어가지도 못한다(차선 변경).
-        # 후보 궤적은 안전 검사(충돌·실선)와 화면의 계획 경로에만 쓴다.
-        s_grid = np.arange(0.0, path_length(path), 1.0)
-        steer_path = to_xy(path, s_grid, np.full(len(s_grid), best.d_target))
+        if self.commit is not None:
+            # 차선 변경: 안전 검사(충돌·실선)를 통과한 그 궤적을 그대로 따라간다(실행 = 검사한 것)
+            steer_path = xy
+        else:
+            # 차선 유지: 목표 차선 중심선. 옆 속도 0에서 세운 5차 다항식은 처음 1~2초가 거의 평평해 커브에서 교정이 약하다.
+            s_grid = np.arange(0.0, path_length(path), 1.0)
+            steer_path = to_xy(path, s_grid, np.full(len(s_grid), best.d_target))
         # 후보는 가속도 0에서 시작하므로 0.3초 뒤 속도로는 가속이 굼뜨다 → 1초 동안의 평균 가속도를 따른다
         acc = float(np.interp(1.0, best.t, best.v)) - v
         plan = tuple((float(x), float(y)) for x, y in xy[::2][:20])
