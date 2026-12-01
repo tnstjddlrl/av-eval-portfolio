@@ -34,7 +34,7 @@ def parse_v1_params(items: list[str]) -> V1Params:
 
 class V1LaneKeep:
     name = "v1"
-    version = "1.0.0-dev"
+    version = "1.0.0"
     measures_act_time = True
 
     def __init__(self, params: V1Params = V1Params()):
