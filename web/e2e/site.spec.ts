@@ -80,8 +80,12 @@ test('비교 대상 결과가 없으면 안내', async ({ page }) => {
 })
 
 test('지도 결함 장면에는 안내가 붙는다', async ({ page }) => {
-  await page.goto('/scenes/fixture-dev-mid-00001')
-  await expect(page.getByText('지도 결함', { exact: false }).first()).toBeVisible()
+  // 픽스처·실제 데이터 모두: index.json에서 막힌 개발용 장면을 찾는다
+  const idx = await (await page.request.get('/data/index.json')).json()
+  const scene = idx.scenes.find((s: { split: string; map_blocked?: boolean }) => s.split === 'dev' && s.map_blocked)
+  test.skip(!scene, '지도 결함 검사 결과가 없는 데이터')
+  await page.goto(`/scenes/${scene.scene_id}`)
+  await expect(page.getByRole('note').filter({ hasText: '지도 결함' })).toBeVisible()
   await page.goto('/failures')
-  await expect(page.getByText('개발용 지도 1개(1장면)')).toBeVisible()
+  await expect(page.getByText(/개발용 지도 \d+개\(\d+장면\)/)).toBeVisible()
 })
