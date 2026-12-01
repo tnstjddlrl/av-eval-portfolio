@@ -80,6 +80,17 @@ export interface ScoreGroup {
   >
 }
 
+export interface Improvement {
+  driver: string
+  previous: string
+  split: Split
+  crash: { value: number }
+  arrived: { value: number }
+  route_completion: { value: number }
+}
+
 export interface ScorecardJson {
   groups: ScoreGroup[]
+  /** 개선 폭 = 새 버전 − 직전 버전 (비율은 0~1 차이) */
+  improvements: Improvement[]
 }

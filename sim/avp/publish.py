@@ -15,20 +15,47 @@ from avp.metrics import aggregate
 LABELS = {
     "reference": "참고선 (MetaDrive 내장 IDM, 내 버전 아님)",
     "v1": "v1 차선 유지",
+    "v2": "v2 차선 변경·회피",
 }
+LATEST = "v2"  # 대표 장면·영상·첫 화면 숫자의 기준이 되는 최신 내 버전
+PREVIOUS = {"v2": "v1"}  # 개선 폭 = 새 버전 − 직전 버전
 
 
-def pick_hero(rows: Sequence[dict]) -> str | None:
-    """대표 장면: v1 · 시험용(없으면 개발용) · 교통량 중간 · 도착한 장면 중 소요 시간이 중앙값(짝수면 작은 쪽).
+def pick_hero(rows: Sequence[dict], driver: str = LATEST) -> str | None:
+    """대표 장면: 최신 운전자 · 시험용(없으면 개발용) · 교통량 중간 · 도착한 장면 중 소요 시간이 중앙값(짝수면 작은 쪽).
 
     잘 나온 장면을 골라 보여주지 않으려고 규칙으로 자동 선택한다.
     """
-    v1 = [r for r in rows if r["driver"] == "v1" and r["density"] == "mid" and r["outcome"] == "arrived"]
-    split = "test" if any(r["split"] == "test" for r in rows if r["driver"] == "v1") else "dev"
-    cand = sorted((r for r in v1 if r["split"] == split), key=lambda r: (r["duration_s"], r["scene_id"]))
+    mine = [r for r in rows if r["driver"] == driver and r["density"] == "mid" and r["outcome"] == "arrived"]
+    split = "test" if any(r["split"] == "test" for r in rows if r["driver"] == driver) else "dev"
+    cand = sorted((r for r in mine if r["split"] == split), key=lambda r: (r["duration_s"], r["scene_id"]))
     if not cand:
         return None
     return cand[(len(cand) - 1) // 2]["scene_id"]
+
+
+def improvements(rows: Sequence[dict]) -> list[dict]:
+    """개선 폭 = 새 버전 − 직전 버전 (분할별, 비율은 0~1 차이)."""
+    out = []
+    for new, prev in PREVIOUS.items():
+        for split in sorted({r["split"] for r in rows}):
+            a = [r for r in rows if r["driver"] == new and r["split"] == split]
+            b = [r for r in rows if r["driver"] == prev and r["split"] == split]
+            if not a or not b:
+                continue
+
+            def rate(rs, pred):
+                return sum(1 for r in rs if pred(r["outcome"])) / len(rs)
+
+            def mean_rc(rs):
+                return sum(r["route_completion"] for r in rs) / len(rs)
+
+            crash = lambda o: o in ("crash_vehicle", "crash_object")  # noqa: E731
+            out.append({"driver": new, "previous": prev, "split": split,
+                        "crash": {"value": rate(a, crash) - rate(b, crash)},
+                        "arrived": {"value": rate(a, lambda o: o == "arrived") - rate(b, lambda o: o == "arrived")},
+                        "route_completion": {"value": mean_rc(a) - mean_rc(b)}})
+    return out
 
 
 def _prepare_out(out_dir: Path) -> None:
@@ -97,5 +124,5 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
         "clips": clips,
     }
     (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), "utf-8")
-    (out_dir / "scorecard.json").write_text(json.dumps(aggregate(rows), ensure_ascii=False, separators=(",", ":")),
-                                            "utf-8")
+    scorecard = aggregate(rows) | {"improvements": improvements(rows)}
+    (out_dir / "scorecard.json").write_text(json.dumps(scorecard, ensure_ascii=False, separators=(",", ":")), "utf-8")

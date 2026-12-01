@@ -7,7 +7,7 @@ import pytest
 from avp.clips import ClipMismatch, pick_clip_scenes, render_clip
 
 
-def row(seed, outcome, duration=30.0, split="test", density="mid", driver="v1"):
+def row(seed, outcome, duration=30.0, split="test", density="mid", driver="v2"):
     sid = f"{split}-{density}-{seed:05d}"
     return {"scene_id": sid, "driver": driver, "split": split, "density": density, "seed": seed,
             "outcome": outcome, "duration_s": duration}
@@ -19,7 +19,7 @@ def test_pick_hero_first_crash_first_offroad():
     picks = pick_clip_scenes(rows)
     assert [(p["scene_id"], p["reason"]) for p in picks] == [
         ("test-mid-10005", "대표 장면"), ("test-mid-10001", "첫 차량 충돌"), ("test-mid-10002", "첫 실선 침범·도로 이탈")]
-    assert picks[0]["seed"] == 10005 and picks[0]["driver"] == "v1"
+    assert picks[0]["seed"] == 10005 and picks[0]["driver"] == "v2"
 
 
 def test_pick_skips_missing_kinds_and_prefers_test_split():

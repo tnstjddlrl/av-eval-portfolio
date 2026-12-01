@@ -13,12 +13,15 @@ test('index·scorecard·episode·map이 types.ts 모양과 맞는다', () => {
   const s = idx.scenes[0]
   expect(Object.keys(s).sort()).toEqual(['density', 'results', 'scene_id', 'seed', 'split'])
   expect(Object.keys(s.results.v1).sort()).toEqual(['duration_s', 'failure', 'outcome', 'route_completion'])
-  expect(idx.drivers.map((d) => Object.keys(d).sort())).toEqual([['label', 'name', 'version'], ['label', 'name', 'version']])
+  expect(idx.drivers.length).toBeGreaterThanOrEqual(2)
+  expect(idx.drivers.every((d) => Object.keys(d).sort().join() === 'label,name,version')).toBe(true)
 
   const sc = JSON.parse(readFileSync(`${base}/scorecard.json`, 'utf8')) as ScorecardJson
   const g = sc.groups.find((x) => x.density === 'all')!
   expect(g.rates.crash).toHaveProperty('lo')
   expect(g.means.route_completion).toHaveProperty('hi')
+  expect(sc.improvements[0]).toMatchObject({ driver: 'v2', previous: 'v1' })
+  expect(sc.improvements[0].crash).toHaveProperty('value')
 
   const ep = gz<EpisodeJson>(`episodes/v1/${idx.hero_scene_id}.json.gz`)
   expect(ep.schema).toBe('avp.episode/1')

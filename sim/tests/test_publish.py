@@ -7,11 +7,11 @@ import pytest
 
 from avp.fixtures import write_fixture_dataset
 from avp.frames import read_gz_json
-from avp.publish import build_site_data, pick_hero
+from avp.publish import build_site_data, improvements, pick_hero
 
 
-def hero_row(scene_id, duration):
-    return {"scene_id": scene_id, "driver": "v1", "split": "test", "density": "mid", "outcome": "arrived",
+def hero_row(scene_id, duration, driver="v2"):
+    return {"scene_id": scene_id, "driver": driver, "split": "test", "density": "mid", "outcome": "arrived",
             "duration_s": duration, "route_completion": 1.0}
 
 
@@ -51,7 +51,7 @@ def test_build_site_data_layout(tmp_path):
     idx = json.loads((tmp_path / "site/index.json").read_text())
     assert idx["hero_scene_id"] == "fixture-test-mid-00002" and len(idx["scenes"]) == 3
     assert {s["split"] for s in idx["scenes"]} == {"dev", "test"}
-    assert {d["name"] for d in idx["drivers"]} == {"reference", "v1"}
+    assert {d["name"] for d in idx["drivers"]} == {"reference", "v1", "v2"}
     labels = {d["name"]: d["label"] for d in idx["drivers"]}
     assert labels["reference"] == "참고선 (MetaDrive 내장 IDM, 내 버전 아님)" and labels["v1"] == "v1 차선 유지"
     crash = next(s for s in idx["scenes"] if s["scene_id"] == "fixture-dev-mid-00001")
@@ -124,3 +124,36 @@ def test_index_results_carry_failure(tmp_path):
     assert crash["results"]["v1"]["failure"]["kind"] == "앞차 추돌"
     ok = next(s for s in idx["scenes"] if s["scene_id"] == "fixture-dev-low-00000")
     assert ok["results"]["v1"]["failure"] is None
+
+
+def _row(driver, outcome, split="dev", rc=1.0):
+    return {"scene_id": f"s-{driver}-{outcome}", "driver": driver, "split": split, "density": "mid", "outcome": outcome,
+            "route_completion": rc, "duration_s": 10.0}
+
+
+def test_improvements_are_new_minus_previous():
+    rows = [_row("v1", "crash_vehicle", rc=0.2), _row("v1", "crash_object", rc=0.4), _row("v1", "arrived"),
+            _row("v2", "crash_vehicle", rc=0.5), _row("v2", "arrived"), _row("v2", "arrived")]
+    imp = improvements(rows)
+    assert len(imp) == 1 and imp[0]["driver"] == "v2" and imp[0]["previous"] == "v1" and imp[0]["split"] == "dev"
+    assert imp[0]["crash"]["value"] == pytest.approx(1 / 3 - 2 / 3)
+    assert imp[0]["arrived"]["value"] == pytest.approx(2 / 3 - 1 / 3)
+    assert imp[0]["route_completion"]["value"] == pytest.approx((0.5 + 2) / 3 - (0.2 + 0.4 + 1) / 3)
+
+
+def test_hero_uses_latest_driver():
+    rows = [hero_row("a", 30, driver="v1"), hero_row("b", 50, driver="v2")]
+    assert pick_hero(rows) == "b"
+    assert pick_hero(rows, driver="v1") == "a"
+
+
+def test_fixture_has_v2_and_a_scene_missing_v2(tmp_path):
+    write_fixture_dataset(tmp_path / "site")
+    idx = json.loads((tmp_path / "site/index.json").read_text())
+    labels = {d["name"]: d["label"] for d in idx["drivers"]}
+    assert labels["v2"] == "v2 차선 변경·회피"
+    assert any("v2" not in s["results"] for s in idx["scenes"])  # Review Focus 3
+    hero = next(s for s in idx["scenes"] if s["scene_id"] == idx["hero_scene_id"])
+    assert hero["results"]["v2"]["outcome"] == "arrived" and hero["results"]["v1"]["outcome"] == "crash_vehicle"
+    sc = json.loads((tmp_path / "site/scorecard.json").read_text())
+    assert any(i["driver"] == "v2" and i["previous"] == "v1" for i in sc["improvements"])

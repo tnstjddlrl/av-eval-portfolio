@@ -10,7 +10,7 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from avp.publish import pick_hero
+from avp.publish import LATEST, pick_hero
 
 REASONS = (("crash_vehicle", "첫 차량 충돌"), ("out_of_road", "첫 실선 침범·도로 이탈"))
 
@@ -19,13 +19,13 @@ class ClipMismatch(RuntimeError):
     """렌더링하며 다시 돌린 주행이 기록과 다름."""
 
 
-def pick_clip_scenes(rows: Sequence[dict]) -> list[dict]:
-    """v1 · 시험용(없으면 개발용) · 교통량 중간에서 대표 장면, 첫 차량 충돌, 첫 도로 이탈."""
-    v1 = [r for r in rows if r["driver"] == "v1" and r["density"] == "mid"]
-    split = "test" if any(r["split"] == "test" for r in v1) else "dev"
-    pool = sorted((r for r in v1 if r["split"] == split), key=lambda r: r["seed"])
+def pick_clip_scenes(rows: Sequence[dict], driver: str = LATEST) -> list[dict]:
+    """최신 운전자 · 시험용(없으면 개발용) · 교통량 중간에서 대표 장면, 첫 차량 충돌, 첫 실선 침범·이탈."""
+    mine = [r for r in rows if r["driver"] == driver and r["density"] == "mid"]
+    split = "test" if any(r["split"] == "test" for r in mine) else "dev"
+    pool = sorted((r for r in mine if r["split"] == split), key=lambda r: r["seed"])
     picks: list[tuple[dict, str]] = []
-    hero = pick_hero(pool)
+    hero = pick_hero(pool, driver=driver)
     if hero is not None:
         picks.append((next(r for r in pool if r["scene_id"] == hero), "대표 장면"))
     for outcome, reason in REASONS:

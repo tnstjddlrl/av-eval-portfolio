@@ -40,36 +40,39 @@ def _episode(scene_id, split, density, seed, driver, n, n_others, outcome) -> Ep
     rc = 1.0 if outcome == "arrived" else 0.05
     act = None if driver == "reference" else [1.0] * n
     meta = EpisodeMeta(scene_id=scene_id, split=split, density=density, seed=seed, driver=driver,
-                       driver_version="metadrive-0.4.3-idm" if driver == "reference" else "1.0.0-dev", dt=DT,
+                       driver_version=DRIVER_VERSION[driver], dt=DT,
                        metadrive_version="0.4.3", code_commit="fixture")
     failure = classify_failure(outcome, frames[-1].ego, frames[-1].others, "2X0_0_", 0.0)
     return Episode(meta=meta, frames=tuple(frames), outcome=outcome, metrics=episode_metrics(frames, rc, act, DT),
                    failure=failure)
 
 
+DRIVER_VERSION = {"reference": "metadrive-0.4.3-idm", "v1": "1.0.0", "v2": "1.0.0-dev"}
 SCENES = [
-    # (scene_id, split, density, seed, 프레임 수, 주변 차 수, 결과)
-    ("fixture-dev-low-00000", "dev", "low", 0, 120, 0, "arrived"),
-    ("fixture-dev-mid-00001", "dev", "mid", 1, 2, 2, "crash_vehicle"),
-    ("fixture-test-mid-00002", "test", "mid", 2, 150, 3, "arrived"),
+    # (scene_id, split, density, seed, 프레임 수, 주변 차 수, {운전자: 결과}) — 결과가 없는 운전자는 그 장면을 돌리지 않음
+    ("fixture-dev-low-00000", "dev", "low", 0, 120, 0, {"reference": "arrived", "v1": "arrived"}),  # v2 없음
+    ("fixture-dev-mid-00001", "dev", "mid", 1, 2, 2,
+     {"reference": "crash_vehicle", "v1": "crash_vehicle", "v2": "crash_vehicle"}),
+    ("fixture-test-mid-00002", "test", "mid", 2, 150, 3,
+     {"reference": "arrived", "v1": "crash_vehicle", "v2": "arrived"}),
 ]
 
 
 def write_fixture_dataset(out_dir: Path) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         data = Path(tmp)
-        for sid, split, density, seed, n, n_others, outcome in SCENES:
-            for driver in ("reference", "v1"):
+        for sid, split, density, seed, n, n_others, outcomes in SCENES:
+            for driver, outcome in outcomes.items():
                 ep = _episode(sid, split, density, seed, driver, n, n_others, outcome)
                 write_gz_json(episode_to_json(ep), data / "runs" / driver / f"{sid}.json.gz")
             write_gz_json(map_to_json(_road_map(max(30.0, n * DT * 10.0 + 20.0))), data / "maps" / f"{sid}.json.gz")
         if shutil.which("ffmpeg"):  # 웹 테스트용 1초짜리 영상(실제 MetaDrive 화면 아님)
-            clip = data / "clips" / "v1" / "fixture-test-mid-00002.mp4"
+            clip = data / "clips" / "v2" / "fixture-test-mid-00002.mp4"
             clip.parent.mkdir(parents=True)
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10",
                             "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "35", str(clip)], check=True)
-            sha = hashlib.sha256((data / "runs" / "v1" / "fixture-test-mid-00002.json.gz").read_bytes()).hexdigest()
+            sha = hashlib.sha256((data / "runs" / "v2" / "fixture-test-mid-00002.json.gz").read_bytes()).hexdigest()
             (data / "clips" / "clips.json").write_text(json.dumps(
-                [{"driver": "v1", "scene_id": "fixture-test-mid-00002", "reason": "대표 장면", "episode_sha256": sha}],
+                [{"driver": "v2", "scene_id": "fixture-test-mid-00002", "reason": "대표 장면", "episode_sha256": sha}],
                 ensure_ascii=False))
         build_site_data(data, Path(out_dir))
