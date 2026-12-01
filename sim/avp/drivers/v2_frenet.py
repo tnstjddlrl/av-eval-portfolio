@@ -31,7 +31,7 @@ class V2Params:
 
 class V2Frenet:
     name = "v2"
-    version = "1.0.0-dev"
+    version = "1.0.0"
     measures_act_time = True
 
     def __init__(self, params: V2Params = V2Params()):
