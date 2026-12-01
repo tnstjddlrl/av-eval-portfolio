@@ -740,6 +740,7 @@ test.describe("휴대폰 세로 화면", () => {                                
 - [ ] **Step 2: 시험용 세트 실행 (단 한 번)** — Run: `cd sim && uv run python -m avp run --driver reference --split test --confirm-final --out ../data && uv run python -m avp run --driver v1 --split test --confirm-final --out ../data` → 각 300개. 이 결과를 보고 v1을 고치지 않는다.
 - [ ] **Step 2b: MetaDrive 영상 (Task 13b)** — Run: `cd sim && uv run python -m avp clips --data ../data` (화면 창이 잠깐 열림) → `data/clips/`에 영상, 기록과 다른 장면은 건너뜀
 - [ ] **Step 3: 사이트 데이터** — Run: `cd sim && uv run python -m avp publish --data ../data --out ../web/public/data [Task 6 Step 5에서 정한 경우 --others-hz 5] && du -sh ../web/public/data && find ../web/public/data/episodes -size +1000k` → 전체 80MB 이하, 마지막 명령 출력 없음
+- [ ] **Step 3b: 공개 전 검사** — Run: `cd sim && uv run python -m avp release-check --repo ..` → Expected: `공개 전 검사 통과`. 실패하면 배포하지 않는다(본인 글·관문 통과·버전 확정·시험용 결과).
 - [ ] **Step 4: [사용자 확인] 공개 GitHub 저장소** — 공개 여부·이름을 사용자에게 묻는다(외부 공개 행위). 승인되면 `gh repo create` 후 About 저장소 링크 채우기.
 - [ ] **Step 5: [사용자 로그인] Vercel 첫 배포** — 구현 시 `vercel:deployments-cicd` 스킬을 읽는다. 사용자가 `! vercel login` 후, Run: `cd web && vercel link --yes --project <이름> && vercel pull --yes --environment=production && vercel build --prod && vercel deploy --prebuilt --prod` → 프로덕션 도메인 `<이름>.vercel.app` 확인
 - [ ] **Step 6: 로그인 없이 열리는지 확인** — Run: `curl -sI https://<이름>.vercel.app/ | head -1 && curl -sI https://<이름>.vercel.app/data/index.json | head -1` → 둘 다 `200`. 401이면 배포 보호 설정(Standard Protection은 생성 URL만 막고 프로덕션 도메인은 공개)과 접속한 주소가 프로덕션 도메인인지 확인. 사람들에게는 **프로덕션 도메인만** 공유.

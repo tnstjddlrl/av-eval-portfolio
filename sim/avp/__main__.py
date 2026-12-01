@@ -36,6 +36,9 @@ def main(argv: list[str] | None = None) -> int:
     clips.add_argument("--data", default="../data")
     clips.add_argument("--max-seconds", type=float, default=30.0)
 
+    rel = sub.add_parser("release-check", help="공개 전 검사 (본인 글·관문 통과·버전 확정·시험용 결과)")
+    rel.add_argument("--repo", default="..")
+
     fixture = sub.add_parser("fixture", help="웹 테스트용 합성 데이터 묶음 만들기")
     fixture.add_argument("--out", default="../web/e2e/fixtures/data")
 
@@ -92,6 +95,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{pick['reason']}: {pick['scene_id']} → {out} ({info['seconds']}초)")
         (data / "clips").mkdir(parents=True, exist_ok=True)
         (data / "clips" / "clips.json").write_text(json.dumps(made, ensure_ascii=False), "utf-8")
+    elif args.cmd == "release-check":
+        from avp.release import release_problems
+
+        problems = release_problems(Path(args.repo))
+        for p in problems:
+            print(f"✕ {p}")
+        if problems:
+            print(f"공개할 수 없습니다: 문제 {len(problems)}개", file=sys.stderr)
+            return 1
+        print("공개 전 검사 통과")
     elif args.cmd == "fixture":
         from avp.fixtures import write_fixture_dataset
 
