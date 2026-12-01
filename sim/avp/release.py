@@ -1,7 +1,8 @@
 """공개 전 검사 (Task 15에서 배포 직전에 실행).
 
-사이트 문구가 아직 사실이 아닌 상태(본인 글 미작성, 관문 미통과)나 확정되지 않은 결과(-dev 버전, 시험용 결과 없음)로
-배포되는 것을 막는다. 스펙 2.1: AI 사용 공개 문장("설명 글은 본인이 했습니다")은 관문을 통과해야 쓸 수 있다.
+사이트 문구가 사실이 아닌 상태(글 자리가 비어 있음, 통과하지 않은 관문을 전제로 한 "본인이 썼다" 주장)나
+확정되지 않은 결과(-dev 버전, 시험용 결과 없음)로 배포되는 것을 막는다.
+2026-12-01 사용자 결정: 관문 통과 자체는 배포 조건이 아니다(완성 우선). 대신 공개 문구가 사실과 맞아야 한다.
 """
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from pathlib import Path
 
 GATES = ("stage1-g1-v1.md", "stage1-g2-evaluation.md", "stage1-g3-web.md")
 PASS_LINE = re.compile(r"^통과:\s*\d{4}-\d{2}-\d{2}", re.MULTILINE)
+SELF_CLAIM = "설명 글은 본인이"
 
 
 def release_problems(repo_root: Path) -> list[str]:
@@ -19,10 +21,11 @@ def release_problems(repo_root: Path) -> list[str]:
     for md in sorted((root / "web/src/content/ko").glob("*.md")):
         if "작성 전" in md.read_text("utf-8"):
             problems.append(f"본인 글이 아직 작성 전: web/src/content/ko/{md.name}")
-    for g in GATES:
-        path = root / "docs/gates" / g
-        if not path.exists() or not PASS_LINE.search(path.read_text("utf-8")):
-            problems.append(f"관문 미통과(통과 날짜 없음): docs/gates/{g}")
+    passed = all((root / "docs/gates" / g).exists() and PASS_LINE.search((root / "docs/gates" / g).read_text("utf-8"))
+                 for g in GATES)
+    disclosure = root / "web/src/content/ko/ai-disclosure.md"
+    if not passed and disclosure.exists() and SELF_CLAIM in disclosure.read_text("utf-8"):
+        problems.append("AI 사용 공개 문구가 사실과 다름: 관문을 통과하지 않았는데 '설명 글은 본인이' 썼다고 주장")
     index = root / "web/public/data/index.json"
     if not index.exists():
         problems.append("사이트 데이터 없음: web/public/data/index.json (python -m avp publish)")

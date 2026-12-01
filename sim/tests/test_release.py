@@ -4,9 +4,11 @@ import json
 from avp.release import release_problems
 
 
-def make_repo(tmp_path, *, content_done=True, gates_passed=True, v1_version="1.0.0", has_test=True):
+def make_repo(tmp_path, *, content_done=True, gates_passed=True, v1_version="1.0.0", has_test=True,
+              disclosure="코드·실험·설명 글은 AI와 함께 작성했습니다."):
     content = tmp_path / "web/src/content/ko"
     content.mkdir(parents=True)
+    (content / "ai-disclosure.md").write_text(disclosure)
     (content / "v1-lane-keeping.md").write_text("내가 쓴 설명" if content_done else "_아직 작성 전입니다._")
     (content / "evaluation-method.md").write_text("내가 쓴 평가 방법")
     gates = tmp_path / "docs/gates"
@@ -29,9 +31,17 @@ def test_unwritten_content_blocks_release(tmp_path):
     assert any("v1-lane-keeping.md" in p for p in probs)
 
 
-def test_gate_without_pass_date_blocks_release(tmp_path):
-    probs = release_problems(make_repo(tmp_path, gates_passed=False))
-    assert sum("관문" in p for p in probs) == 3
+def test_unpassed_gates_do_not_block_when_disclosure_is_truthful(tmp_path):
+    # 2026-12-01 사용자 결정: 관문 통과는 배포 조건이 아님
+    assert release_problems(make_repo(tmp_path, gates_passed=False)) == []
+
+
+def test_self_authorship_claim_without_passed_gates_blocks_release(tmp_path):
+    probs = release_problems(make_repo(tmp_path, gates_passed=False,
+                                       disclosure="설계 결정과 검증, 설명 글은 본인이 했습니다."))
+    assert any("AI 사용 공개" in p for p in probs)
+    assert release_problems(make_repo(tmp_path / "ok", gates_passed=True,
+                                      disclosure="설계 결정과 검증, 설명 글은 본인이 했습니다.")) == []
 
 
 def test_dev_version_and_missing_test_results_block_release(tmp_path):
