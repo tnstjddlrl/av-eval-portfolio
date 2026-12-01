@@ -1,5 +1,5 @@
 import limitations from '../content/ko/limitations.md?raw'
-import { DRIVER_ORDER, latestGroup, pct, pp, SPLIT_LABEL } from '../data/labels'
+import { clipCaption, DRIVER_ORDER, latestGroup, pct, pp, SPLIT_LABEL } from '../data/labels'
 import { dataBase, loadEpisode, loadIndex, loadMap, loadScorecard } from '../data/load'
 import type { IndexJson, ScorecardJson } from '../data/types'
 import { useData } from '../data/useData'
@@ -63,7 +63,10 @@ function Clips({ index }: { index: IndexJson }) {
           <figure key={`${c.driver}-${c.scene_id}`} className="clip" data-testid="clip">
             <video src={`${dataBase()}/${c.path}`} muted loop playsInline controls preload="metadata" />
             <figcaption>
-              <a href={`/scenes/${c.scene_id}?driver=${c.driver}`}>{c.reason}</a> · {c.scene_id}
+              <a href={`/scenes/${c.scene_id}?driver=${c.driver}`}>
+                {clipCaption(c.reason, index.scenes.find((s) => s.scene_id === c.scene_id))}
+              </a>{' '}
+              · {c.scene_id}
             </figcaption>
           </figure>
         ))}

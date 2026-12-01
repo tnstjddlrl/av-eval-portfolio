@@ -38,3 +38,8 @@ export function latestGroup(sc: ScorecardJson): ScoreGroup | undefined {
   }
   return undefined
 }
+
+/** MetaDrive 영상 설명: 지도 결함 장면이면 그 사실을 붙인다(운전자 실패로 오해하지 않게) */
+export function clipCaption(reason: string, scene: { map_blocked?: boolean } | undefined): string {
+  return scene?.map_blocked ? `${reason} (지도 결함: 실선이 길을 가로막음)` : reason
+}
