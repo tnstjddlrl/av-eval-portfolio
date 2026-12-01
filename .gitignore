@@ -1,2 +1,16 @@
+# 생성 데이터 (git에 넣지 않음)
+/data/
+/data-exp/
+web/public/data/
+# 도구·캐시
+sim/.venv/
+__pycache__/
+.pytest_cache/
+web/node_modules/
+web/dist*/
+web/test-results/
+web/playwright-report/
 .playwright-mcp/
+.superpowers/
+.vercel/
 .DS_Store
