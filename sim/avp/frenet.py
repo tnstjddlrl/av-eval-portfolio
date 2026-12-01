@@ -94,6 +94,7 @@ class Weights:
     speed: float = 1.0
     lane_change: float = 2.0
     horizon: float = 0.5
+    lat_offset: float = 1.0  # Σ(d − d_target)²·dt — 목표 차선 중심으로 빨리 돌아오게
 
 
 def select(cands: list[Candidate], pred: np.ndarray, d_current: float, v_desired: float,
@@ -105,8 +106,10 @@ def select(cands: list[Candidate], pred: np.ndarray, d_current: float, v_desired
             continue
         if collides(c, pred):
             continue
+        dt = float(c.t[1] - c.t[0]) if len(c.t) > 1 else 0.1
         c.cost = (w.lat_jerk * c.jerk_lat + w.lon_jerk * c.jerk_lon + w.speed * (v_desired - c.v_target) ** 2
-                  + w.lane_change * abs(c.d_target - d_current) + w.horizon / c.T)
+                  + w.lane_change * abs(c.d_target - d_current) + w.horizon / c.T
+                  + w.lat_offset * float(np.sum((c.d - c.d_target) ** 2) * dt))
         if best is None or c.cost < best.cost:
             best = c
     return best

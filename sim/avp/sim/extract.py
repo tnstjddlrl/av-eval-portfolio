@@ -1,6 +1,8 @@
 """MetaDrive 상태를 프레임·지도·기준 경로로 바꾸는 계층. MetaDrive 의존은 이 파일에 모은다."""
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from avp.control import find_lead, project_to_path
@@ -132,3 +134,44 @@ def outcome_from_info(info: dict, truncated: bool) -> Outcome:
     if info.get("arrive_dest"):
         return "arrived"
     return "timeout"
+
+
+def _path_heading(path: np.ndarray, s: float) -> float:
+    """경로(1m 간격 점)에서 거리 s 근처의 진행 방향."""
+    i = int(np.clip(round(s), 0, max(len(path) - 2, 0)))
+    if len(path) < 2:
+        return 0.0
+    dx, dy = path[i + 1] - path[i]
+    return math.atan2(dy, dx)
+
+
+def lane_offsets(env, path: np.ndarray) -> list[float]:
+    """현재 도로에 실제로 있는 차선 중 현재·바로 옆(번호 ±1) 차선 중심의 d 값(기준 경로 투영, 왼쪽 +).
+
+    차선 번호의 좌우 방향을 가정하지 않고 실제 차선 중심점을 투영해 구한다(Review Focus 1).
+    """
+    a, b, idx = env.agent.lane.index
+    lanes = env.current_map.road_network.graph[a][b]
+    pos = np.asarray(env.agent.position, dtype=float)
+    pts = []
+    for k in (idx - 1, idx, idx + 1):
+        if 0 <= k < len(lanes):
+            lane = lanes[k]
+            s_lane = float(np.clip(lane.local_coordinates(pos)[0], 0.0, lane.length))
+            pts.append(lane.position(s_lane, 0.0))
+    sd = project_to_path(path, np.asarray(pts, dtype=float))
+    return sorted(float(d) for d in sd[:, 1])
+
+
+def others_frenet(env, path: np.ndarray) -> list[tuple[float, float, float]]:
+    """주변 차의 (s, d, 경로 방향 속도)."""
+    others = _others(env)
+    if not others or len(path) < 2:
+        return []
+    pts = np.array([[v.position[0], v.position[1]] for v in others], dtype=float)
+    sd = project_to_path(path, pts)
+    out = []
+    for (s, d), v in zip(sd, others):
+        v_s = float(v.speed) * math.cos(float(v.heading_theta) - _path_heading(path, s))
+        out.append((float(s), float(d), v_s))
+    return out

@@ -55,3 +55,9 @@ def test_stopping_candidate_survives_when_blocked_ahead_far():
     pred = predict([(30.0, 0.0, 0.0)], cands[0].t)  # 30m 앞 정지 차량, 옆 차선 없음 (4초 안에 닿는 거리)
     best = select(cands, pred, d_current=0.0, v_desired=8.0)
     assert best is not None and best.v_target == 0.0
+
+
+def test_offset_from_lane_center_prefers_quick_return():
+    # 차선 중심에서 0.5m 벗어나 있고 앞이 비었으면, 천천히(5초) 돌아오는 후보보다 빨리(3초) 돌아오는 후보
+    cands = generate(0, 10, 0, 0.5, 0.4, 0, d_targets=[0.0], v_targets=[10], horizons=[3, 5])
+    assert select(cands, predict([], cands[0].t), d_current=0.0, v_desired=10.0).T == 3

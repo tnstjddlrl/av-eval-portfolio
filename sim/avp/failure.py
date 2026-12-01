@@ -36,9 +36,15 @@ def classify_failure(outcome: Outcome, ego: Ego, others: Sequence[Agent], end_no
             kind = "차량 충돌(상대 위치 불명)"
         else:
             o = min(others, key=lambda a: math.hypot(a.x - ego.x, a.y - ego.y))
+            rel = abs((o.heading - ego.heading + math.pi) % (2 * math.pi) - math.pi)  # 진행 방향 차이 0~π
             # 내 차 좌표계로: x = 앞쪽 거리
             lx = math.cos(ego.heading) * (o.x - ego.x) + math.sin(ego.heading) * (o.y - ego.y)
-            kind = "앞차 추돌" if lx > 1.0 else "후방 추돌" if lx < -1.0 else "측면 충돌"
+            if rel > 2.6:  # 약 150° 이상
+                kind = "마주 오는 차와 충돌"
+            elif rel > 0.8:  # 약 45° 이상: 교차로에서 가로지르거나 회전하는 차
+                kind = "교차·회전 차량과 충돌"
+            else:
+                kind = "앞차 추돌" if lx > 1.0 else "후방 추돌" if lx < -1.0 else "측면 충돌"
     elif outcome == "crash_object":
         kind = "물체 충돌"
     elif outcome == "out_of_road":

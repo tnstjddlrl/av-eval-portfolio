@@ -9,8 +9,8 @@ def ego(x=0.0, y=0.0, h=0.0, v=5.0):
     return Ego(x=x, y=y, heading=h, speed=v, steer=0.0, throttle=0.0)
 
 
-def agent(x, y):
-    return Agent(id=1, x=x, y=y, heading=0.0, length=4.5, width=1.8, speed=3.0)
+def agent(x, y, h=0.0):
+    return Agent(id=1, x=x, y=y, heading=h, length=4.5, width=1.8, speed=3.0)
 
 
 def test_block_type():
@@ -30,8 +30,15 @@ def test_nearest_other_decides():
     assert classify_failure("crash_vehicle", ego(), others, "1S0_0_", 0.0)["kind"] == "후방 추돌"
 
 
-def test_heading_is_respected():  # 북쪽(π/2)을 향할 때 위쪽 차가 앞차
-    assert classify_failure("crash_vehicle", ego(h=math.pi / 2), [agent(0.0, 4.0)], "1S0_0_", 0.0)["kind"] == "앞차 추돌"
+def test_heading_is_respected():  # 북쪽(π/2)을 향할 때 같은 방향으로 가는 위쪽 차가 앞차
+    assert classify_failure("crash_vehicle", ego(h=math.pi / 2), [agent(0.0, 4.0, math.pi / 2)], "1S0_0_", 0.0)["kind"] == "앞차 추돌"
+
+
+def test_crossing_and_oncoming_vehicles_by_relative_heading():
+    # 위치가 앞이어도 상대가 직각으로 달리면 교차·회전 차량, 거의 반대면 마주 오는 차
+    assert classify_failure("crash_vehicle", ego(), [agent(3.0, -2.5, 1.7)], "2X0_0_", 0.0)["kind"] == "교차·회전 차량과 충돌"
+    assert classify_failure("crash_vehicle", ego(), [agent(4.0, 0.5, 3.0)], "2X0_0_", 0.0)["kind"] == "마주 오는 차와 충돌"
+    assert classify_failure("crash_vehicle", ego(), [agent(4.0, 0.5, -0.3)], "2X0_0_", 0.0)["kind"] == "앞차 추돌"
 
 
 def test_crash_without_others_is_unknown_position():  # Review Focus 4
