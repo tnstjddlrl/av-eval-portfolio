@@ -23,6 +23,7 @@ function KeyNumbers({ sc, labels }: { sc: ScorecardJson; labels: Record<string, 
   if (!g) return null
   const basis = `${labels[g.driver] ?? g.driver} · ${g.split === 'test' ? `시험용 장면 ${g.n}개` : `${t('home.devBasis')} · ${g.n}개`}`
   const imp = (sc.improvements ?? []).find((i) => i.driver === g.driver && i.split === g.split)
+  const blocked = sc.map_blocked?.[g.split]
   const rc = g.means.route_completion
   return (
     <section className="key-numbers" aria-label="핵심 숫자">
@@ -40,6 +41,7 @@ function KeyNumbers({ sc, labels }: { sc: ScorecardJson; labels: Record<string, 
         <span className="d">
           평균{rc ? ` · 95% 구간 ${pct(rc.lo, 0)}~${pct(rc.hi, 0)}` : ''}
           {imp && ` · ${imp.previous} 대비 ${pp(imp.route_completion.value)}`}
+          {blocked && blocked.scenes > 0 && ` · 지도 결함으로 통과할 수 없는 ${blocked.scenes}장면 포함`}
         </span>
       </div>
       <div className="num limit" data-testid="key-number">

@@ -13,6 +13,7 @@ from pathlib import Path
 from avp.drivers import DRIVERS
 from avp.drivers.base import Driver
 from avp.failure import classify_failure
+from avp.sim.mapcheck import blocked_route
 from avp.frames import Episode, EpisodeMeta, MapGeometry, episode_to_json, map_to_json, read_gz_json, write_gz_json
 from avp.metrics import episode_metrics
 from avp.sim.env import DT, HORIZON, SPLIT_SEEDS, make_env, scene_id
@@ -35,6 +36,7 @@ def run_episode(driver: Driver, env, split: str, density: str, seed: int) -> tup
     """이미 만든 env로 한 장면을 끝까지 돌린다(최대 HORIZON+1 스텝)."""
     env.reset(seed=seed)
     driver.reset(env)
+    blocked = blocked_route(env)  # 실선이 모든 차선을 가로막은 경로 조각 (지도 결함)
     geometry = extract_map(env)
     id_map: dict[str, int] = {}
     frames = []
@@ -58,8 +60,10 @@ def run_episode(driver: Driver, env, split: str, density: str, seed: int) -> tup
     if len(frames) >= 2:
         dh = (last.ego.heading - frames[-2].ego.heading + math.pi) % (2 * math.pi) - math.pi
         yaw_rate = dh / DT
-    end_node = env.agent.lane.index[1] if getattr(env.agent, "lane", None) is not None else None
-    failure = classify_failure(outcome, last.ego, last.others, end_node, yaw_rate)
+    lane_index = env.agent.lane.index if getattr(env.agent, "lane", None) is not None else None
+    end_node = lane_index[1] if lane_index else None
+    failure = classify_failure(outcome, last.ego, last.others, end_node, yaw_rate,
+                               end_segment=(lane_index[0], lane_index[1]) if lane_index else None, blocked=blocked)
     metrics = episode_metrics(frames, route_completion(env), act_ms if driver.measures_act_time else None, DT)
     meta = EpisodeMeta(
         scene_id=scene_id(split, density, seed), split=split, density=density, seed=seed, driver=driver.name,

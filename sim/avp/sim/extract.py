@@ -137,16 +137,21 @@ def outcome_from_info(info: dict, truncated: bool) -> Outcome:
 
 
 def lane_offsets(env, path: np.ndarray) -> list[float]:
-    """현재 도로에 실제로 있는 차선 중 현재·바로 옆(번호 ±1) 차선 중심의 d 값(기준 경로 투영, 왼쪽 +).
+    """현재·바로 옆 차선 중심의 d 값(왼쪽 +, 작은 것부터). lane_options에서 차선 번호를 뺀 것."""
+    return [d for d, _ in lane_options(env, path)]
 
-    차선 번호의 좌우 방향을 가정하지 않고 실제 차선 중심점을 투영해 구한다(Review Focus 1).
+
+def lane_options(env, path: np.ndarray) -> list[tuple[float, int]]:
+    """현재 도로에 실제로 있는 차선 중 현재·바로 옆(번호 ±1) 차선의 (중심 d 값, 차선 번호), d 작은 것부터.
+
+    d는 기준 경로 투영(왼쪽 +). 차선 번호의 좌우 방향을 가정하지 않고 실제 차선 중심점을 투영해 구한다(Review Focus 1).
     옆 차선은 사이 경계선이 점선일 때만 넣는다(실선·가장자리 너머 금지).
     """
     a, b, idx = env.agent.lane.index
     lanes = env.current_map.road_network.graph[a][b]
     pos = np.asarray(env.agent.position, dtype=float)
     cur = lanes[idx] if 0 <= idx < len(lanes) else env.agent.lane
-    pts = []
+    pts, nums = [], []
     for k in (idx - 1, idx, idx + 1):
         if 0 <= k < len(lanes):
             lane = lanes[k]
@@ -158,8 +163,9 @@ def lane_offsets(env, path: np.ndarray) -> list[float]:
                 if "BROKEN" not in str(cur.line_types[side]).upper():
                     continue
             pts.append(center)
+            nums.append(k)
     sd = project_to_path(path, np.asarray(pts, dtype=float))
-    return sorted(float(d) for d in sd[:, 1])
+    return sorted((float(d), k) for d, k in zip(sd[:, 1], nums))
 
 
 def others_state(env, radius: float = 100.0) -> list[tuple[float, float, float, float]]:

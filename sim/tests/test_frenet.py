@@ -83,3 +83,14 @@ def test_crossing_vehicle_makes_full_speed_collide_and_slowing_survive():
     pred = predict_xy([(30.0, -10.0, np.pi / 2, 5.0)], cands[0].t, path)
     best = select(cands, pred, d_current=0.0, v_desired=12.0)
     assert best is not None and best.v_target == 0.0
+
+
+def test_touches_lines_finds_a_line_across_the_path():
+    from avp.frenet import touches_lines
+
+    xy = np.stack([np.linspace(0, 40, 41), np.zeros(41)], axis=1)  # x축을 따라 가는 궤적
+    across = np.array([[20.0, -2.0], [20.0, 0.0], [20.0, 2.0]])  # 궤적을 가로지르는 선
+    beside = np.array([[x, 1.75] for x in range(0, 41)], dtype=float)  # 차선 경계(1.75m 옆)
+    assert touches_lines(xy, across, clearance=1.05)
+    assert not touches_lines(xy, beside, clearance=1.05)
+    assert not touches_lines(xy, np.zeros((0, 2)), clearance=1.05)

@@ -78,3 +78,10 @@ test('비교 대상 결과가 없으면 안내', async ({ page }) => {
   await page.goto(`/scenes/${scene.scene_id}?driver=v1&compare=v2`)
   await expect(page.getByText('이 운전자의 결과가 없습니다')).toBeVisible()
 })
+
+test('지도 결함 장면에는 안내가 붙는다', async ({ page }) => {
+  await page.goto('/scenes/fixture-dev-mid-00001')
+  await expect(page.getByText('지도 결함', { exact: false }).first()).toBeVisible()
+  await page.goto('/failures')
+  await expect(page.getByText('개발용 지도 1개(1장면)')).toBeVisible()
+})

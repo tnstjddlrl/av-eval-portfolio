@@ -157,3 +157,12 @@ def test_fixture_has_v2_and_a_scene_missing_v2(tmp_path):
     assert hero["results"]["v2"]["outcome"] == "arrived" and hero["results"]["v1"]["outcome"] == "crash_vehicle"
     sc = json.loads((tmp_path / "site/scorecard.json").read_text())
     assert any(i["driver"] == "v2" and i["previous"] == "v1" for i in sc["improvements"])
+
+
+def test_scenes_on_blocked_maps_are_flagged_and_counted(tmp_path):
+    write_fixture_dataset(tmp_path / "site")  # 픽스처: 개발용 시드 1 지도가 막힘(mapcheck/dev.json)
+    idx = json.loads((tmp_path / "site/index.json").read_text())
+    flags = {s["scene_id"]: s.get("map_blocked") for s in idx["scenes"]}
+    assert flags == {"fixture-dev-low-00000": False, "fixture-dev-mid-00001": True, "fixture-test-mid-00002": False}
+    sc = json.loads((tmp_path / "site/scorecard.json").read_text())
+    assert sc["map_blocked"] == {"dev": {"maps": 1, "scenes": 1, "checked": True}, "test": {"maps": 0, "scenes": 0, "checked": True}}

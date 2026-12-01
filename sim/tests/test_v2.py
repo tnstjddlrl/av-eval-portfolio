@@ -98,3 +98,64 @@ def test_lane_offsets_never_cross_solid_lines(md_env):
             if term or trunc:
                 break
     assert checked > 0
+
+
+def test_v2_lane_change_actually_completes(md_env):
+    # dev 시드 62(교통 없음): 진출 램프의 실선이 오른쪽(2번) 차선을 먼저 가로지른다 → v2는 1번 차선으로 옮겨야 한다.
+    # 고치기 전에는 매 순간 옆 속도 0에서 계획을 다시 세워, 변경을 고르고도 2번 차선에 머물렀다.
+    env = md_env("dev", "low", {"traffic_density": 0.0})
+    env.reset(seed=62)
+    d = V2Frenet()
+    d.reset(env)
+    lanes = []
+    for _ in range(400):
+        lanes.append(env.agent.lane.index)
+        _, _, term, trunc, _ = env.step(d.act(env)[0])
+        if term or trunc:
+            break
+    seg = [i for (a, b, i) in lanes if (a, b) == ("2S0_0_", "3R0_0_")]
+    assert 2 in seg and 1 in seg[seg.index(2):]  # 같은 도로 조각 안에서 2번 → 1번
+
+
+def test_v2_never_passes_candidates_touching_solid_lines(md_env):
+    import numpy as np
+
+    import avp.drivers.v2_frenet as m
+    from avp.frenet import to_xy, touches_lines
+
+    seen = []
+    orig = m.select
+
+    def spy(cands, pred, d_current, v_desired, **kw):
+        seen.append(len(cands))
+        path = reference_path(env, ahead_m=80.0)
+        assert not any(touches_lines(to_xy(path, c.s, c.d), d.solid_pts, d.clearance) for c in cands)
+        return orig(cands, pred, d_current=d_current, v_desired=v_desired, **kw)
+
+    env = md_env("dev", "low", {"traffic_density": 0.0})
+    env.reset(seed=62)
+    d = V2Frenet()
+    d.reset(env)
+    with patch.object(m, "select", spy):
+        for _ in range(360):
+            _, _, term, trunc, _ = env.step(d.act(env)[0])
+            if term or trunc:
+                break
+    assert len(seen) > 100 and len(d.solid_pts) > 100 and np.isfinite(d.clearance)
+
+
+def test_lane_options_pair_offsets_with_lane_numbers(md_env):
+    import numpy as np
+
+    from avp.control import project_to_path
+    from avp.sim.extract import lane_options
+
+    env = md_env("dev", "mid", {"traffic_density": 0.0})
+    env.reset(seed=62)
+    path = reference_path(env, ahead_m=80.0)
+    opts = lane_options(env, path)
+    cur = env.agent.lane.index[2]
+    d0 = project_to_path(path, np.asarray([env.agent.position], dtype=float))[0, 1]
+    assert [d for d, _ in opts] == lane_offsets(env, path)
+    assert abs(dict((i, d) for d, i in opts)[cur] - d0) < 0.5  # 현재 차선 번호 ↔ 내 위치
+    assert all(abs(i - cur) <= 1 for _, i in opts)

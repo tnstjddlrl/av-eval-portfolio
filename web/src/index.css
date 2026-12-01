@@ -145,3 +145,4 @@ td small { color: var(--muted); font-weight: 400; }
 .compare-select select { font: inherit; padding: 2px 4px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
 .ex-link { margin-right: 8px; color: var(--ink); }
 .toolbar button:disabled { opacity: 0.4; cursor: not-allowed; }
+.map-blocked { border-left: 3px solid var(--compare); padding-left: 8px; }

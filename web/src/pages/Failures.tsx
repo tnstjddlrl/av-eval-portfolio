@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom'
 import failuresText from '../content/ko/failures.md?raw'
 import { BLOCK_LABEL, DRIVER_ORDER } from '../data/labels'
-import { loadIndex } from '../data/load'
-import type { IndexJson } from '../data/types'
+import { loadIndex, loadScorecard } from '../data/load'
+import type { IndexJson, ScorecardJson } from '../data/types'
 import { useData } from '../data/useData'
 import { t } from '../i18n'
 import { Markdown } from '../ui/Markdown'
@@ -30,16 +30,28 @@ function analyse(index: IndexJson) {
   return { driver, label, n: index.scenes.filter((s) => s.split === 'dev' && s.results[driver]).length, rows, blocks, examples, total }
 }
 
+function BlockedNote({ sc }: { sc: ScorecardJson }) {
+  const dev = sc.map_blocked?.dev
+  if (!dev) return null
+  return (
+    <p className="note map-blocked">
+      개발용 지도 {dev.maps}개({dev.scenes}장면)는 실선이 경로의 모든 차선을 가로막아, 어떤 운전자도 실선을 밟지 않고는
+      지날 수 없습니다. 그 지점의 실선 침범은 아래 표에서 &lsquo;지도 결함&rsquo;으로 따로 셉니다.
+    </p>
+  )
+}
+
 export default function Failures() {
-  const state = useData(loadIndex, [])
+  const state = useData(() => Promise.all([loadIndex(), loadScorecard()]), [])
   return (
     <Status state={state}>
-      {(index) => {
+      {([index, sc]) => {
         const { driver, label, n, rows, blocks, examples, total } = analyse(index)
         return (
           <>
             <h1>{t('failures.title')}</h1>
             <p className="note">{t('failures.devOnly')}</p>
+            <BlockedNote sc={sc} />
             <h2>
               {label} · 개발용 {n}장면 중 실패 {rows.reduce((a, [, r]) => a + total(r), 0)}장면 — 유형 × 위치
             </h2>

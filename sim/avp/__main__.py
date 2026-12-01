@@ -1,4 +1,4 @@
-"""명령줄: python -m avp {run, summary, publish, fixture}"""
+"""명령줄: python -m avp {run, summary, publish, clips, release-check, fixture, nrt}"""
 from __future__ import annotations
 
 import argparse
@@ -43,6 +43,16 @@ def main(argv: list[str] | None = None) -> int:
 
     fixture = sub.add_parser("fixture", help="웹 테스트용 합성 데이터 묶음 만들기")
     fixture.add_argument("--out", default="../web/e2e/fixtures/data")
+
+    mc = sub.add_parser("mapcheck", help="지도 결함 검사: 실선이 모든 차선을 가로막은 경로를 찾아 data/mapcheck/<분할>.json에 기록")
+    mc.add_argument("--split", required=True, choices=["dev", "test"])
+    mc.add_argument("--out", default="../data")
+
+    nrt = sub.add_parser("nrt", help="회귀 시험: 개발용 일부 장면 결과를 기준값과 비교 (나빠지면 종료 코드 1)")
+    nrt.add_argument("--baseline", default=None, help="기준값 파일 (기본 sim/nrt/baseline.json)")
+    nrt.add_argument("--update", action="store_true", help="기준값을 지금 결과로 새로 씀 (의도한 변경일 때만)")
+    nrt.add_argument("--limit", type=int, default=10)
+    nrt.add_argument("--workers", type=int, default=4)
 
     args = parser.parse_args(argv)
     if args.cmd == "run":
@@ -120,6 +130,35 @@ def main(argv: list[str] | None = None) -> int:
 
         write_fixture_dataset(Path(args.out))
         print(f"합성 픽스처 → {args.out}")
+    elif args.cmd == "mapcheck":
+        import json
+
+        from avp.sim.mapcheck import run_mapcheck
+
+        r = run_mapcheck(args.split)
+        dest = Path(args.out) / "mapcheck" / f"{args.split}.json"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(r, ensure_ascii=False, indent=1, sort_keys=True) + "\n", "utf-8")
+        print(f"{args.split}: 지도 {r['seeds_checked']}개 중 {len(r['blocked'])}개가 실선으로 막힘 → {dest}")
+    elif args.cmd == "nrt":
+        from avp import nrt as nrt_mod
+
+        path = Path(args.baseline) if args.baseline else nrt_mod.BASELINE
+        current = nrt_mod.run_nrt(limit=args.limit, workers=args.workers)
+        for drv, c in current.items():
+            print(f"{drv}: 장면 {c['n']} · 도착 {c['arrived']} · 충돌 {c['crash']} · 실선 침범·이탈 {c['out_of_road']} "
+                  f"· 시간 초과 {c['timeout']} · 완주율 {c['route_completion_mean']:.1%}")
+        if args.update:
+            nrt_mod.write_baseline(current, path)
+            print(f"기준값을 새로 썼습니다 → {path} (커밋 메시지에 이유를 적으세요)")
+            return 0
+        problems = nrt_mod.compare(current, nrt_mod.load_baseline(path))
+        for p in problems:
+            print(f"✕ {p}")
+        if problems:
+            print(f"회귀 시험 실패: 문제 {len(problems)}개", file=sys.stderr)
+            return 1
+        print("회귀 시험 통과 (기준값 대비 나빠진 것 없음)")
     return 0
 
 

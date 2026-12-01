@@ -58,6 +58,11 @@ export default function SceneView() {
               {SPLIT_LABEL[scene.split]} · 교통량 {DENSITY_LABEL[scene.density]} · 시드 {scene.seed}
               {scene.split === 'test' && <span className="test-badge">{TEST_BADGE}</span>}
             </p>
+            {scene.map_blocked && (
+              <p className="note map-blocked" role="note">
+                {t('scene.mapBlocked')}
+              </p>
+            )}
             <div className="toolbar">
               <span>{t('scene.driver')}</span>
               {index.drivers.map((d) => (

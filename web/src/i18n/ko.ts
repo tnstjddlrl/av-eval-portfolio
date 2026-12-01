@@ -27,6 +27,7 @@ export const ko = {
   'scene.clip': 'MetaDrive 화면',
   'scene.driver': '운전자',
   'scene.compare': '비교',
+  'scene.mapBlocked': '지도 결함: 이 지도는 실선이 경로의 모든 차선을 가로막아, 어떤 운전자도 실선을 밟지 않고는 지날 수 없습니다 (MetaDrive 램프 생성 문제). 점수에는 그대로 포함했습니다.',
   'scene.compareNone': '없음',
   'scene.compareMissing': '이 운전자의 결과가 없습니다',
   'failures.title': '실패 분석',

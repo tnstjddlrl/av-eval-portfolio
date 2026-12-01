@@ -53,3 +53,20 @@ def test_offroad_curve_vs_straight_object_and_timeout():
     assert classify_failure("timeout", ego(v=0.1), [], "1S0_0_", 0.0)["kind"] == "멈춤"
     assert classify_failure("timeout", ego(v=3.0), [], "1S0_0_", 0.0)["kind"] == "시간 초과(진행 느림)"
     assert classify_failure("arrived", ego(), [], "1S0_0_", 0.0) is None
+
+
+def test_offroad_on_or_right_before_a_blocked_segment_is_a_map_defect():
+    from avp.failure import MAP_BLOCKED
+
+    blocked = [("3R0_0_", "3R0_1_")]
+    # 막힌 조각 안에서 이탈
+    f = classify_failure("out_of_road", ego(), [], "3R0_1_", 0.0, end_segment=("3R0_0_", "3R0_1_"), blocked=blocked)
+    assert f == {"kind": MAP_BLOCKED, "block": "R"}
+    # 바로 앞 조각 끝에서 이탈(차 앞부분이 다음 조각의 실선에 먼저 닿음)
+    f = classify_failure("out_of_road", ego(), [], "3R0_0_", 0.0, end_segment=("2S0_0_", "3R0_0_"), blocked=blocked)
+    assert f["kind"] == MAP_BLOCKED and f["block"] == "R"
+    # 막힌 조각과 상관없는 곳의 이탈·충돌은 원래 분류
+    assert classify_failure("out_of_road", ego(), [], "1C0_1_", 0.0, end_segment=("1C0_0_", "1C0_1_"),
+                            blocked=blocked)["kind"] == "직선에서 실선 침범·이탈"
+    assert classify_failure("crash_vehicle", ego(), [agent(4.0, 0.0)], "3R0_1_", 0.0, end_segment=("3R0_0_", "3R0_1_"),
+                            blocked=blocked)["kind"] == "앞차 추돌"

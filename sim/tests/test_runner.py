@@ -101,3 +101,12 @@ def test_failed_episode_has_failure_and_arrived_has_none(md_env):
             assert isinstance(d["failure"]["kind"], str) and d["failure"]["block"] in BLOCK_LABEL
         seen.add(ep.outcome == "arrived")
     assert seen == {True, False}  # 6장면 안에 도착·실패가 모두 있어야 의미 있는 테스트
+
+
+def test_v1_offroad_at_blocked_off_ramp_is_classified_as_map_defect(md_env):
+    from avp.failure import MAP_BLOCKED
+
+    # dev 시드 62: 진출 램프 실선이 본선 세 차선을 모두 가로막은 지도(test_mapcheck) → v1은 차선을 못 바꿔 이탈
+    ep, _ = run_episode(V1LaneKeep(), md_env("dev", "low"), "dev", "low", 62)
+    assert ep.outcome == "out_of_road"
+    assert ep.failure == {"kind": MAP_BLOCKED, "block": "R"}

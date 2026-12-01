@@ -26,10 +26,22 @@ def block_type(node: str | None) -> str:
     return m.group(1) if m and m.group(1) in BLOCK_LABEL else "?"
 
 
+MAP_BLOCKED = "지도 결함: 실선이 길을 가로막음"
+
+
 def classify_failure(outcome: Outcome, ego: Ego, others: Sequence[Agent], end_node: str | None,
-                     yaw_rate: float) -> dict | None:
+                     yaw_rate: float, *, end_segment: tuple[str, str] | None = None,
+                     blocked: Sequence[tuple[str, str]] = ()) -> dict | None:
+    """실패 유형·위치. blocked = 경로에서 모든 차선이 실선에 가로막힌 도로 조각들(avp.sim.mapcheck).
+
+    그 조각 안이나 바로 앞 조각에서의 실선 침범·이탈은 운전자 실패가 아니라 지도 결함으로 따로 센다.
+    """
     if outcome == "arrived":
         return None
+    if outcome == "out_of_road" and end_segment is not None:
+        for seg in blocked:
+            if end_segment == tuple(seg) or end_segment[1] == seg[0]:
+                return {"kind": MAP_BLOCKED, "block": block_type(seg[1])}
     block = block_type(end_node)
     if outcome == "crash_vehicle":
         if not others:

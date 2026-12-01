@@ -58,7 +58,15 @@ export interface IndexJson {
   generated_at: string
   drivers: { name: string; version: string; label: string }[]
   hero_scene_id: string | null
-  scenes: { scene_id: string; split: Split; density: Density; seed: number; results: Record<string, SceneResult> }[]
+  scenes: {
+    scene_id: string
+    split: Split
+    density: Density
+    seed: number
+    results: Record<string, SceneResult>
+    /** 지도 결함: 실선이 경로의 모든 차선을 가로막음 (python -m avp mapcheck를 돌린 분할만 있음) */
+    map_blocked?: boolean
+  }[]
   /** MetaDrive가 직접 렌더링한 영상 (규칙으로 고른 장면, 기록과 일치 검사 통과한 것만) */
   clips: { driver: string; scene_id: string; reason: string; path: string }[]
 }
@@ -93,4 +101,6 @@ export interface ScorecardJson {
   groups: ScoreGroup[]
   /** 개선 폭 = 새 버전 − 직전 버전 (비율은 0~1 차이) */
   improvements: Improvement[]
+  /** 분할별 지도 결함 수 (검사한 분할만) */
+  map_blocked?: Partial<Record<Split, { maps: number; scenes: number; checked: boolean }>>
 }

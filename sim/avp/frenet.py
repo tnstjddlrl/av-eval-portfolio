@@ -145,3 +145,30 @@ def predict_xy(others: Sequence[tuple[float, float, float, float]], t: np.ndarra
     y = o[:, 1:2] + o[:, 3:4] * np.sin(o[:, 2:3]) * t[None, :]
     sd = project_to_path(path, np.stack([x.ravel(), y.ravel()], axis=1))
     return sd.reshape(len(o), len(t), 2)
+
+
+def touches_lines(xy: np.ndarray, line_pts: np.ndarray, clearance: float) -> bool:
+    """궤적(차 중심) 점 중 하나라도 선 점에서 clearance 안에 들어가면 True.
+
+    실선·도로 가장자리를 밟는 후보를 버리는 데 쓴다. 선 점은 촘촘해야 한다(0.5m 간격 권장).
+    """
+    if len(xy) == 0 or len(line_pts) == 0:
+        return False
+    lo, hi = xy.min(axis=0) - clearance, xy.max(axis=0) + clearance
+    pts = line_pts[np.all((line_pts >= lo) & (line_pts <= hi), axis=1)]
+    if len(pts) == 0:
+        return False
+    d2 = ((xy[:, None, :] - pts[None, :, :]) ** 2).sum(axis=-1)
+    return bool(d2.min() < clearance * clearance)
+
+
+def densify(pts: np.ndarray, step: float = 0.5) -> np.ndarray:
+    """꺾은선을 step 간격 이하의 점들로 촘촘하게."""
+    pts = np.asarray(pts, dtype=float).reshape(-1, 2)
+    if len(pts) < 2:
+        return pts
+    out = [pts[:1]]
+    for a, b in zip(pts[:-1], pts[1:]):
+        n = max(1, int(np.ceil(np.hypot(*(b - a)) / step)))
+        out.append(a + (b - a) * (np.arange(1, n + 1)[:, None] / n))
+    return np.concatenate(out)

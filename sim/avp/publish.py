@@ -95,6 +95,18 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
         else:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, dest)
+    # 지도 결함(실선이 모든 차선을 가로막은 경로): python -m avp mapcheck 결과가 있는 분할만 표시
+    checked = {}
+    for split in ("dev", "test"):
+        f = data_dir / "mapcheck" / f"{split}.json"
+        if f.exists():
+            checked[split] = {int(k) for k in json.loads(f.read_text("utf-8"))["blocked"]}
+    for sc in scenes.values():
+        if sc["split"] in checked:
+            sc["map_blocked"] = sc["seed"] in checked[sc["split"]]
+    map_blocked = {split: {"maps": len(seeds), "checked": True,
+                           "scenes": sum(1 for sc in scenes.values() if sc["split"] == split and sc.get("map_blocked"))}
+                   for split, seeds in checked.items()}
     for sid in scenes:
         src = data_dir / "maps" / f"{sid}.json.gz"
         if src.exists():
@@ -124,5 +136,5 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
         "clips": clips,
     }
     (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), "utf-8")
-    scorecard = aggregate(rows) | {"improvements": improvements(rows)}
+    scorecard = aggregate(rows) | {"improvements": improvements(rows), "map_blocked": map_blocked}
     (out_dir / "scorecard.json").write_text(json.dumps(scorecard, ensure_ascii=False, separators=(",", ":")), "utf-8")
