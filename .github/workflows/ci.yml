@@ -1,0 +1,63 @@
+# 시뮬레이터 테스트 + 회귀 시험(NRT) + 웹 테스트
+name: ci
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: sim
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: sim/uv.lock
+      - name: 의존성 설치
+        run: uv sync --frozen
+      # MetaDrive 자산(약 170MB)은 패키지 폴더에 받는다 → 버전별로 캐시
+      - uses: actions/cache@v4
+        with:
+          path: sim/.venv/lib/python3.11/site-packages/metadrive/assets
+          key: metadrive-assets-0.4.3
+      - name: MetaDrive 자산 받기 (캐시에 없을 때만)
+        run: uv run python -m metadrive.pull_asset
+      - name: 테스트 (렌더링 창 테스트 제외)
+        run: uv run pytest -q -p no:warnings
+      - name: 회귀 시험 (개발용 일부 장면, 기준값 sim/nrt/baseline.json)
+        run: uv run python -m avp nrt
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: 단위 테스트
+        run: pnpm vitest run
+      - name: 빌드
+        run: pnpm build
+      - name: 브라우저 설치
+        run: pnpm exec playwright install --with-deps chromium
+      - name: 브라우저 테스트 (합성 픽스처 데이터)
+        run: pnpm exec playwright test
