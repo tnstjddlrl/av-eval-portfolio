@@ -66,12 +66,12 @@ def write_fixture_dataset(out_dir: Path) -> None:
                 ep = _episode(sid, split, density, seed, driver, n, n_others, outcome)
                 write_gz_json(episode_to_json(ep), data / "runs" / driver / f"{sid}.json.gz")
             write_gz_json(map_to_json(_road_map(max(30.0, n * DT * 10.0 + 20.0))), data / "maps" / f"{sid}.json.gz")
+        (data / "mapcheck").mkdir(parents=True, exist_ok=True)  # 개발용 시드 1 지도가 막힘(지도 결함)
+        (data / "mapcheck" / "dev.json").write_text(json.dumps(
+            {"split": "dev", "seeds_checked": 100, "blocked": {"1": [["2X0_0_", "2X0_1_"]]}}), "utf-8")
+        (data / "mapcheck" / "test.json").write_text(json.dumps(
+            {"split": "test", "seeds_checked": 100, "blocked": {}}), "utf-8")
         if shutil.which("ffmpeg"):  # 웹 테스트용 1초짜리 영상(실제 MetaDrive 화면 아님)
-            (data / "mapcheck").mkdir(parents=True, exist_ok=True)  # 개발용 시드 1 지도가 막힘(지도 결함)
-            (data / "mapcheck" / "dev.json").write_text(json.dumps(
-                {"split": "dev", "seeds_checked": 100, "blocked": {"1": [["2X0_0_", "2X0_1_"]]}}), "utf-8")
-            (data / "mapcheck" / "test.json").write_text(json.dumps(
-                {"split": "test", "seeds_checked": 100, "blocked": {}}), "utf-8")
             clip = data / "clips" / "v2" / "fixture-test-mid-00002.mp4"
             clip.parent.mkdir(parents=True)
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10",
