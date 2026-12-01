@@ -78,3 +78,25 @@ def test_refuses_to_overwrite_unrelated_folder(tmp_path):
     with pytest.raises(ValueError):
         build_site_data(as_data_dir(tmp_path / "site", tmp_path / "data"), tmp_path / "out")
     assert (tmp_path / "out" / "important.txt").exists()
+
+
+def test_clips_are_copied_and_listed(tmp_path):
+    write_fixture_dataset(tmp_path / "site")
+    data = as_data_dir(tmp_path / "site", tmp_path / "data")
+    (data / "clips" / "v1").mkdir(parents=True)
+    (data / "clips" / "v1" / "fixture-dev-mid-00001.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    (data / "clips" / "clips.json").write_text(json.dumps([
+        {"driver": "v1", "scene_id": "fixture-dev-mid-00001", "reason": "첫 차량 충돌"},
+        {"driver": "v1", "scene_id": "missing-scene", "reason": "대표 장면"},
+    ], ensure_ascii=False))
+    build_site_data(data, tmp_path / "out")
+    idx = json.loads((tmp_path / "out/index.json").read_text())
+    assert idx["clips"] == [{"driver": "v1", "scene_id": "fixture-dev-mid-00001", "reason": "첫 차량 충돌",
+                             "path": "clips/v1/fixture-dev-mid-00001.mp4"}]
+    assert (tmp_path / "out/clips/v1/fixture-dev-mid-00001.mp4").exists()
+
+
+def test_no_clips_means_empty_list(tmp_path):
+    write_fixture_dataset(tmp_path / "site")
+    build_site_data(as_data_dir(tmp_path / "site", tmp_path / "data"), tmp_path / "out")
+    assert json.loads((tmp_path / "out/index.json").read_text())["clips"] == []

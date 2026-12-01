@@ -72,12 +72,24 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
         if src.exists():
             (out_dir / "maps").mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, out_dir / "maps" / src.name)
+    clips = []
+    manifest = data_dir / "clips" / "clips.json"
+    if manifest.exists():
+        for c in json.loads(manifest.read_text("utf-8")):
+            src = data_dir / "clips" / c["driver"] / f"{c['scene_id']}.mp4"
+            if not src.exists() or c["scene_id"] not in scenes:
+                continue
+            rel = f"clips/{c['driver']}/{c['scene_id']}.mp4"
+            (out_dir / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, out_dir / rel)
+            clips.append({"driver": c["driver"], "scene_id": c["scene_id"], "reason": c["reason"], "path": rel})
     index = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "drivers": [{"name": d, "version": c.most_common(1)[0][0], "label": LABELS.get(d, d)}
                     for d, c in sorted(versions.items())],
         "hero_scene_id": pick_hero(rows),
         "scenes": [scenes[k] for k in sorted(scenes)],
+        "clips": clips,
     }
     (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), "utf-8")
     (out_dir / "scorecard.json").write_text(json.dumps(aggregate(rows), ensure_ascii=False, separators=(",", ":")),

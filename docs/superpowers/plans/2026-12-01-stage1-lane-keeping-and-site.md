@@ -698,6 +698,27 @@ test.describe("휴대폰 세로 화면", () => {                                
 
 ---
 
+### Task 13b: MetaDrive 실제 렌더링 영상 (사용자 요청, 2026-12-01 추가)
+
+> 브라우저 재생은 기록을 다시 그린 것이므로, MetaDrive가 직접 렌더링한 영상을 함께 실어 "실제 시뮬레이터에서 돌렸다"는 증거로 삼는다.
+
+**Files:** Create `sim/avp/sim/mac_render.py`(설계 부록 A의 맥 렌더링 우회), `sim/avp/clips.py`, `sim/tests/test_clips.py`; Modify `sim/avp/publish.py`(clips 복사·index에 목록), `sim/avp/__main__.py`(`clips` 명령), `web/src/data/types.ts`(`IndexJson.clips`)
+
+**Interfaces:**
+- `apply_mac_render_patch() -> None` — macOS에서만, 여러 번 불러도 한 번만 적용(안티에일리어싱 0, `gl-version 3 2`, simplepbr `use_330`, 셰이더 `texture2D(`→`texture(`, 지형 셰이더 사본).
+- `pick_clip_scenes(rows) -> list[dict]` — 규칙: v1 · 시험용(없으면 개발용) · 교통량 중간에서 ① 대표 장면(`pick_hero`) ② 시드 순서상 첫 `crash_vehicle` ③ 첫 `out_of_road`. 각 `{"driver","scene_id","split","density","seed","reason"}`(reason: `"대표 장면"`, `"첫 차량 충돌"`, `"첫 도로 이탈"`). 해당 장면이 없으면 건너뜀.
+- `render_clip(pick: dict, recorded: dict, out_path: Path, max_seconds=30.0, size=(960, 540)) -> dict` — 화면을 켠 MetaDrive로 같은 운전자·시드를 다시 돌리며 매 스텝 `env.capture()`. **프레임 수와 결과가 기록(`recorded`)과 다르면 `ClipMismatch` 예외**(기록과 어긋난 영상은 싣지 않음). 마지막 `max_seconds` 구간을 ffmpeg(libx264, 10fps, crf 28, faststart)로 MP4. 길 안내 표지는 끔(`show_navi_mark` 등).
+- `publish`: `data/clips/{driver}/{scene_id}.mp4`가 있으면 `out/clips/`로 복사, `index.json`에 `"clips": [{"driver","scene_id","reason","path"}]`.
+- CLI: `python -m avp clips --data ../data` (사용 전 확인: 렌더링 중 화면 창이 잠깐 열림)
+- 웹: 첫 화면에 "MetaDrive에서 실제로 돌린 장면" 영상 줄(소리 없음, 반복, 선택 규칙 표시), 장면 화면에서 영상이 있는 장면은 "MetaDrive 화면" 보기 전환.
+
+- [ ] Step 1: 실패하는 테스트 — `pick_clip_scenes` 규칙(대표·첫 충돌·첫 이탈, 없으면 건너뜀, 시험용 우선), `render_clip`이 기록과 다르면 `ClipMismatch`(`@pytest.mark.render`, 짧은 장면 하나)
+- [ ] Step 2~4: 구현, 통과 확인 (`uv run pytest -q -m "not render"` + `uv run pytest -q -m render tests/test_clips.py`)
+- [ ] Step 5: 웹 반영(Task 13 페이지에 포함), e2e: 픽스처에 짧은 테스트 영상 1개 포함, 첫 화면에 `<video>` 표시 확인
+- [ ] Step 6: 커밋
+
+---
+
 ### Task 14: [관문 G3 — 사용자] 웹 재생 구조 이해·설명
 
 **Files:** Create `docs/gates/stage1-g3-web.md`, `web/src/content/ko/ai-workflow.md`(사용자 글)
@@ -717,6 +738,7 @@ test.describe("휴대폰 세로 화면", () => {                                
 
 - [ ] **Step 1: v1 버전 확정** — `version="1.0.0"` 커밋 후 개발용 세트를 새 버전으로 다시 실행(`run --driver v1 --split dev --out ../data`). 코드 버전이 `-dirty`가 아닌지 `summary`의 meta로 확인.
 - [ ] **Step 2: 시험용 세트 실행 (단 한 번)** — Run: `cd sim && uv run python -m avp run --driver reference --split test --confirm-final --out ../data && uv run python -m avp run --driver v1 --split test --confirm-final --out ../data` → 각 300개. 이 결과를 보고 v1을 고치지 않는다.
+- [ ] **Step 2b: MetaDrive 영상 (Task 13b)** — Run: `cd sim && uv run python -m avp clips --data ../data` (화면 창이 잠깐 열림) → `data/clips/`에 영상, 기록과 다른 장면은 건너뜀
 - [ ] **Step 3: 사이트 데이터** — Run: `cd sim && uv run python -m avp publish --data ../data --out ../web/public/data [Task 6 Step 5에서 정한 경우 --others-hz 5] && du -sh ../web/public/data && find ../web/public/data/episodes -size +1000k` → 전체 80MB 이하, 마지막 명령 출력 없음
 - [ ] **Step 4: [사용자 확인] 공개 GitHub 저장소** — 공개 여부·이름을 사용자에게 묻는다(외부 공개 행위). 승인되면 `gh repo create` 후 About 저장소 링크 채우기.
 - [ ] **Step 5: [사용자 로그인] Vercel 첫 배포** — 구현 시 `vercel:deployments-cicd` 스킬을 읽는다. 사용자가 `! vercel login` 후, Run: `cd web && vercel link --yes --project <이름> && vercel pull --yes --environment=production && vercel build --prod && vercel deploy --prebuilt --prod` → 프로덕션 도메인 `<이름>.vercel.app` 확인

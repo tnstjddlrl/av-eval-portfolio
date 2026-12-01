@@ -20,4 +20,8 @@ packages = ["avp"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["metadrive: MetaDrive가 필요한 느린 테스트"]
+markers = [
+    "metadrive: MetaDrive가 필요한 느린 테스트",
+    "render: 화면 창을 여는 MetaDrive 렌더링 테스트 (기본 실행에서 제외)",
+]
+addopts = "-m 'not render'"

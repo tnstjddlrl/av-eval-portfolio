@@ -32,6 +32,10 @@ def main(argv: list[str] | None = None) -> int:
     publish.add_argument("--out", default="../web/public/data")
     publish.add_argument("--others-hz", type=float, default=None, help="공개용 사본의 주변 차 기록 주기(Hz)")
 
+    clips = sub.add_parser("clips", help="규칙으로 고른 장면을 MetaDrive 화면으로 렌더링해 영상 만들기 (창이 열림)")
+    clips.add_argument("--data", default="../data")
+    clips.add_argument("--max-seconds", type=float, default=30.0)
+
     fixture = sub.add_parser("fixture", help="웹 테스트용 합성 데이터 묶음 만들기")
     fixture.add_argument("--out", default="../web/e2e/fixtures/data")
 
@@ -56,6 +60,31 @@ def main(argv: list[str] | None = None) -> int:
 
         build_site_data(Path(args.data), Path(args.out), others_hz=args.others_hz)
         print(f"사이트 데이터 → {args.out}")
+    elif args.cmd == "clips":
+        import json
+
+        from avp.clips import ClipMismatch, pick_clip_scenes, render_clip
+        from avp.frames import read_gz_json
+
+        data = Path(args.data)
+        episodes = {}
+        for p in sorted(data.glob("runs/*/*.json.gz")):
+            d = read_gz_json(p)
+            episodes[(d["meta"]["driver"], d["meta"]["scene_id"])] = d
+        rows = [{**{k: d["meta"][k] for k in ("scene_id", "driver", "split", "density", "seed")},
+                 "outcome": d["outcome"], "duration_s": d["metrics"]["duration_s"]} for d in episodes.values()]
+        made = []
+        for pick in pick_clip_scenes(rows):
+            out = data / "clips" / pick["driver"] / f"{pick['scene_id']}.mp4"
+            try:
+                info = render_clip(pick, episodes[(pick["driver"], pick["scene_id"])], out, max_seconds=args.max_seconds)
+            except ClipMismatch as e:
+                print(f"건너뜀(기록과 다름): {e}", file=sys.stderr)
+                continue
+            made.append({"driver": pick["driver"], "scene_id": pick["scene_id"], "reason": pick["reason"]})
+            print(f"{pick['reason']}: {pick['scene_id']} → {out} ({info['seconds']}초)")
+        (data / "clips").mkdir(parents=True, exist_ok=True)
+        (data / "clips" / "clips.json").write_text(json.dumps(made, ensure_ascii=False), "utf-8")
     elif args.cmd == "fixture":
         from avp.fixtures import write_fixture_dataset
 

@@ -1,7 +1,10 @@
 """웹 테스트용 합성 데이터(MetaDrive 불필요). 장면 id는 'fixture-'로 시작해 실제 결과와 섞이지 않는다."""
 from __future__ import annotations
 
+import json
 import math
+import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -56,4 +59,11 @@ def write_fixture_dataset(out_dir: Path) -> None:
                 ep = _episode(sid, split, density, seed, driver, n, n_others, outcome)
                 write_gz_json(episode_to_json(ep), data / "runs" / driver / f"{sid}.json.gz")
             write_gz_json(map_to_json(_road_map(max(30.0, n * DT * 10.0 + 20.0))), data / "maps" / f"{sid}.json.gz")
+        if shutil.which("ffmpeg"):  # 웹 테스트용 1초짜리 영상(실제 MetaDrive 화면 아님)
+            clip = data / "clips" / "v1" / "fixture-test-mid-00002.mp4"
+            clip.parent.mkdir(parents=True)
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10",
+                            "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "35", str(clip)], check=True)
+            (data / "clips" / "clips.json").write_text(json.dumps(
+                [{"driver": "v1", "scene_id": "fixture-test-mid-00002", "reason": "대표 장면"}], ensure_ascii=False))
         build_site_data(data, Path(out_dir))

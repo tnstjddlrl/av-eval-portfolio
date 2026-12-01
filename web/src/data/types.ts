@@ -51,6 +51,8 @@ export interface IndexJson {
   drivers: { name: string; version: string; label: string }[]
   hero_scene_id: string | null
   scenes: { scene_id: string; split: Split; density: Density; seed: number; results: Record<string, SceneResult> }[]
+  /** MetaDrive가 직접 렌더링한 영상 (규칙으로 고른 장면, 기록과 일치 검사 통과한 것만) */
+  clips: { driver: string; scene_id: string; reason: string; path: string }[]
 }
 
 export interface Interval {
