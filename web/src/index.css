@@ -15,6 +15,7 @@
   --yellow: #e8a100;
   --ego: #1f5fbf;
   --accent: #1f5fbf;
+  --compare: #b45309; /* 비교 운전자 — dataviz 검증 통과(#1F5FBF와 CVD ΔE 25.5) */
   --limit: #9a5b00;
   --bad: #b3261e;
   --ok: #2e7d4f;
@@ -134,3 +135,13 @@ td small { color: var(--muted); font-weight: 400; }
 .hero-player > .loading,
 .hero-player > .error-state { aspect-ratio: 16 / 10.4; display: grid; place-items: center; border: 2px solid var(--ink); background: var(--map-bg); }
 .site-main > .loading { min-height: 70vh; }
+
+.chart figcaption { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.legend { display: inline-flex; gap: 12px; font-weight: 400; color: var(--ink); }
+.legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.legend-item i { display: inline-block; width: 14px; height: 3px; }
+.chart .direct-label { fill: var(--ink); font-size: 11px; }
+.compare-select { display: inline-flex; gap: 6px; align-items: center; }
+.compare-select select { font: inherit; padding: 2px 4px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+.ex-link { margin-right: 8px; color: var(--ink); }
+.toolbar button:disabled { opacity: 0.4; cursor: not-allowed; }

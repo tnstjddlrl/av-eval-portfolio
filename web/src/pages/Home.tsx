@@ -1,5 +1,5 @@
 import limitations from '../content/ko/limitations.md?raw'
-import { headlineGroup, pct, SPLIT_LABEL } from '../data/labels'
+import { DRIVER_ORDER, latestGroup, pct, pp, SPLIT_LABEL } from '../data/labels'
 import { dataBase, loadEpisode, loadIndex, loadMap, loadScorecard } from '../data/load'
 import type { IndexJson, ScorecardJson } from '../data/types'
 import { useData } from '../data/useData'
@@ -7,33 +7,40 @@ import { t } from '../i18n'
 import { Player } from '../player/Player'
 import { Status } from '../ui/Status'
 
-function HeroPlayer({ sceneId, split }: { sceneId: string; split: string }) {
-  const state = useData(() => Promise.all([loadMap(sceneId), loadEpisode('v1', sceneId)]), [sceneId])
+function HeroPlayer({ sceneId, split, driver, label }: { sceneId: string; split: string; driver: string; label: string }) {
+  const state = useData(() => Promise.all([loadMap(sceneId), loadEpisode(driver, sceneId)]), [sceneId, driver])
   return (
     <figure className="hero-player" data-testid="hero-player">
       <Status state={state}>{([map, ep]) => <Player map={map} ep={ep} autoplay loop showCharts={false} />}</Status>
-      <figcaption className="note">{t('home.heroNote').replace('{split}', split)}</figcaption>
+      <figcaption className="note">{t('home.heroNote').replace('{split}', split).replace('{driver}', label)}</figcaption>
     </figure>
   )
 }
 
-function KeyNumbers({ sc }: { sc: ScorecardJson }) {
-  const g = headlineGroup(sc)
+function KeyNumbers({ sc, labels }: { sc: ScorecardJson; labels: Record<string, string> }) {
+  const g = latestGroup(sc)
   const limitLine = limitations.split('\n')[0]
   if (!g) return null
-  const basis = g.split === 'test' ? `시험용 장면 ${g.n}개` : `${t('home.devBasis')} · ${g.n}개`
+  const basis = `${labels[g.driver] ?? g.driver} · ${g.split === 'test' ? `시험용 장면 ${g.n}개` : `${t('home.devBasis')} · ${g.n}개`}`
+  const imp = (sc.improvements ?? []).find((i) => i.driver === g.driver && i.split === g.split)
   const rc = g.means.route_completion
   return (
     <section className="key-numbers" aria-label="핵심 숫자">
       <div className="num" data-testid="key-number">
         <b>{pct(g.rates.crash.value)}</b>
         <span className="k">{t('home.crash')}</span>
-        <span className="d">{basis} · 95% 구간 {pct(g.rates.crash.lo, 0)}~{pct(g.rates.crash.hi, 0)}</span>
+        <span className="d">
+          {basis} · 95% 구간 {pct(g.rates.crash.lo, 0)}~{pct(g.rates.crash.hi, 0)}
+          {imp && ` · ${imp.previous} 대비 ${pp(imp.crash.value)}`}
+        </span>
       </div>
       <div className="num" data-testid="key-number">
         <b>{rc ? pct(rc.value) : '–'}</b>
         <span className="k">{t('home.completion')}</span>
-        <span className="d">평균{rc ? ` · 95% 구간 ${pct(rc.lo, 0)}~${pct(rc.hi, 0)}` : ''}</span>
+        <span className="d">
+          평균{rc ? ` · 95% 구간 ${pct(rc.lo, 0)}~${pct(rc.hi, 0)}` : ''}
+          {imp && ` · ${imp.previous} 대비 ${pp(imp.route_completion.value)}`}
+        </span>
       </div>
       <div className="num limit" data-testid="key-number">
         <span className="k">{t('home.limit')}</span>
@@ -63,6 +70,12 @@ function Clips({ index }: { index: IndexJson }) {
   )
 }
 
+/** 대표 장면을 고른 운전자: 그 장면 결과가 있는 가장 최신 내 버전 */
+function heroDriver(index: IndexJson): string {
+  const scene = index.scenes.find((s) => s.scene_id === index.hero_scene_id)
+  return DRIVER_ORDER.find((d) => d !== 'reference' && scene?.results[d]) ?? 'v1'
+}
+
 export default function Home() {
   const state = useData(() => Promise.all([loadIndex(), loadScorecard()]), [])
   return (
@@ -78,10 +91,12 @@ export default function Home() {
               <HeroPlayer
                 sceneId={index.hero_scene_id}
                 split={SPLIT_LABEL[index.scenes.find((s) => s.scene_id === index.hero_scene_id)?.split ?? 'dev']}
+                driver={heroDriver(index)}
+                label={index.drivers.find((d) => d.name === heroDriver(index))?.label ?? heroDriver(index)}
               />
             )}
           </section>
-          <KeyNumbers sc={sc} />
+          <KeyNumbers sc={sc} labels={Object.fromEntries(index.drivers.map((d) => [d.name, d.label]))} />
           <Clips index={index} />
         </>
       )}

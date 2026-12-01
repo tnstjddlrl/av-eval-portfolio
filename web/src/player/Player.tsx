@@ -14,14 +14,21 @@ const Scene3D = lazy(() => import('./Scene3D'))
 interface Props {
   map: MapJson
   ep: EpisodeJson
+  /** 내 버전 이름 (비교할 때 범례에 씀) */
+  label?: string
+  /** 같은 장면의 다른 운전자 — 비교 색으로 겹쳐 그림 */
+  compare?: { ep: EpisodeJson; label: string }
   autoplay?: boolean
   loop?: boolean
   showCharts?: boolean
 }
 
-export function Player({ map, ep, autoplay = false, loop = false, showCharts = true }: Props) {
+const COMPARE_COLOR = 'var(--compare)'
+
+export function Player({ map, ep, label = ep.meta.driver, compare, autoplay = false, loop = false, showCharts = true }: Props) {
   const ts = ep.frames.t
-  const duration = ts[ts.length - 1] ?? 0
+  const cts = compare?.ep.frames.t
+  const duration = Math.max(ts[ts.length - 1] ?? 0, cts ? (cts[cts.length - 1] ?? 0) : 0)
   const pb = usePlayback(duration)
   const [follow, setFollow] = useState(true)
   const [gl] = useState(() => (import.meta.env.MODE === 'test' ? true : webglAvailable()))
@@ -36,8 +43,16 @@ export function Player({ map, ep, autoplay = false, loop = false, showCharts = t
 
   const pose = poseAt(ep, pb.t)
   const plan = ep.frames.plan[pose.frameIndex] ?? null
-  const speed = useMemo(() => ep.frames.ego.map((e) => e[3] * 3.6), [ep])
-  const steer = useMemo(() => ep.frames.ego.map((e) => e[4]), [ep])
+  const cpose = compare ? poseAt(compare.ep, pb.t) : null
+  const ghost = compare && cpose ? { pose: cpose.ego, plan: compare.ep.frames.plan[cpose.frameIndex] ?? null } : undefined
+  const speed = useMemo(() => {
+    const own = { label, xs: ts, ys: ep.frames.ego.map((e) => e[3] * 3.6) }
+    return compare ? [own, { label: compare.label, xs: compare.ep.frames.t, ys: compare.ep.frames.ego.map((e) => e[3] * 3.6), color: COMPARE_COLOR }] : [own]
+  }, [ep, compare, label, ts])
+  const steer = useMemo(() => {
+    const own = { label, xs: ts, ys: ep.frames.ego.map((e) => e[4]) }
+    return compare ? [own, { label: compare.label, xs: compare.ep.frames.t, ys: compare.ep.frames.ego.map((e) => e[4]), color: COMPARE_COLOR }] : [own]
+  }, [ep, compare, label, ts])
 
   return (
     <div className="player">
@@ -45,7 +60,7 @@ export function Player({ map, ep, autoplay = false, loop = false, showCharts = t
         {gl ? (
           <WebGLBoundary>
             <Suspense fallback={<Loading />}>
-              <Scene3D map={map} ego={pose.ego} others={pose.others} plan={plan} follow={follow} onUserMove={() => setFollow(false)} />
+              <Scene3D map={map} ego={pose.ego} others={pose.others} plan={plan} ghost={ghost} follow={follow} onUserMove={() => setFollow(false)} />
             </Suspense>
           </WebGLBoundary>
         ) : (
@@ -70,8 +85,8 @@ export function Player({ map, ep, autoplay = false, loop = false, showCharts = t
       />
       {showCharts && (
         <div className="charts">
-          <LineChart title="속도" unit="km/h" xs={ts} ys={speed} cursorX={pb.t} digits={0} />
-          <LineChart title="조향 (왼쪽 +)" unit="" xs={ts} ys={steer} cursorX={pb.t} digits={2} />
+          <LineChart title="속도" unit="km/h" series={speed} cursorX={pb.t} digits={0} />
+          <LineChart title="조향 (왼쪽 +)" unit="" series={steer} cursorX={pb.t} digits={2} />
         </div>
       )}
     </div>

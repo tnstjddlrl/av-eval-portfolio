@@ -14,8 +14,27 @@ export const TEST_BADGE = '시험용 — 튜닝·학습에 사용 안 함'
 export const pct = (v: number, d = 1) => `${(v * 100).toFixed(d)}%`
 export const isFailure = (o: Outcome) => o !== 'arrived'
 
-/** 대표 숫자용 그룹: v1 · 시험용(없으면 개발용) · 전체 교통량 */
-export function headlineGroup(sc: ScorecardJson): ScoreGroup | undefined {
-  const v1 = sc.groups.filter((g) => g.driver === 'v1' && g.density === 'all')
-  return v1.find((g) => g.split === 'test') ?? v1.find((g) => g.split === 'dev')
+
+/** 대표 장면·첫 화면 숫자의 기준이 되는 최신 내 버전 (sim/avp/publish.py LATEST와 같음) */
+export const LATEST = 'v2'
+/** 운전자 선택 기본 순서: 최신 내 버전 → 이전 버전 → 참고선 */
+export const DRIVER_ORDER = ['v2', 'v1', 'reference']
+
+/** MetaDrive 지도 블록 기호 (sim/avp/failure.py BLOCK_LABEL과 같음) */
+export const BLOCK_LABEL: Record<string, string> = {
+  S: '직선', C: '곡선', X: '교차로', T: 'T자 교차로', O: '로터리', r: '진입 램프', R: '진출 램프',
+  f: '분기', F: '분기', y: '병목', Y: '병목', $: '톨게이트', I: '출발 구간', B: '양방향 도로',
+  U: 'U턴 교차로', P: '주차장', '?': '알 수 없음',
+}
+
+export const pp = (v: number) => `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%p`
+
+/** 첫 화면 숫자용: 최신 버전 그룹(없으면 이전 버전), 시험용 우선 */
+export function latestGroup(sc: ScorecardJson): ScoreGroup | undefined {
+  for (const d of DRIVER_ORDER.filter((x) => x !== 'reference')) {
+    const gs = sc.groups.filter((g) => g.driver === d && g.density === 'all')
+    const g = gs.find((x) => x.split === 'test') ?? gs.find((x) => x.split === 'dev')
+    if (g) return g
+  }
+  return undefined
 }

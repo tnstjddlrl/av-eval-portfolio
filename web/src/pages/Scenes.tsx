@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { DENSITY_LABEL, isFailure, OUTCOME_LABEL, pct, SPLIT_LABEL, TEST_BADGE } from '../data/labels'
+import { DENSITY_LABEL, DRIVER_ORDER, isFailure, OUTCOME_LABEL, pct, SPLIT_LABEL, TEST_BADGE } from '../data/labels'
 import { loadIndex } from '../data/load'
 import type { Outcome } from '../data/types'
 import { useData } from '../data/useData'
@@ -30,16 +30,21 @@ function SceneList({
   filters: { split: string; density: string; outcome: string }
   set: { setSplit: (v: string) => void; setDensity: (v: string) => void; setOutcome: (v: string) => void }
 }) {
+  const names = index.drivers.map((d) => d.name)
+  const driver = DRIVER_ORDER.find((d) => d !== 'reference' && names.includes(d)) ?? names[0]
   const rows = useMemo(
     () =>
       index.scenes.filter(
         (s) =>
           (filters.split === 'all' || s.split === filters.split) &&
           (filters.density === 'all' || s.density === filters.density) &&
-          (filters.outcome === 'all' || s.results.v1?.outcome === filters.outcome),
+          (filters.outcome === 'all' || s.results[driver]?.outcome === filters.outcome ||
+            s.results[driver]?.failure?.kind === filters.outcome),
       ),
-    [index, filters],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [index, filters.split, filters.density, filters.outcome, driver],
   )
+  const kinds = [...new Set(index.scenes.map((s) => s.results[driver]?.failure?.kind).filter(Boolean) as string[])].sort()
   const clipSet = new Set(index.clips.map((c) => `${c.driver}/${c.scene_id}`))
   return (
     <>
@@ -63,11 +68,14 @@ function SceneList({
           </select>
         </label>
         <label>
-          v1 결과
+          {driver} 결과
           <select value={filters.outcome} onChange={(e) => set.setOutcome(e.target.value)}>
             <option value="all">전체</option>
             {(Object.keys(OUTCOME_LABEL) as Outcome[]).map((o) => (
               <option key={o} value={o}>{OUTCOME_LABEL[o]}</option>
+            ))}
+            {kinds.map((k) => (
+              <option key={k} value={k}>실패 유형: {k}</option>
             ))}
           </select>
         </label>
@@ -75,17 +83,18 @@ function SceneList({
       </div>
       <ul className="scene-list">
         {rows.map((s) => {
-          const r = s.results.v1
+          const d = s.results[driver] ? driver : (DRIVER_ORDER.find((x) => s.results[x]) ?? driver)
+          const r = s.results[d]
           return (
             <li key={s.scene_id}>
-              <Link to={`/scenes/${s.scene_id}?driver=v1`}>{s.scene_id}</Link>
+              <Link to={`/scenes/${s.scene_id}?driver=${d}`}>{s.scene_id}</Link>
               <span>{SPLIT_LABEL[s.split]} · 교통량 {DENSITY_LABEL[s.density]}</span>
               {r && (
                 <span className={isFailure(r.outcome) ? 'bad' : 'ok'}>
-                  {isFailure(r.outcome) ? '✕' : '✓'} v1 {OUTCOME_LABEL[r.outcome]} · 완주 {pct(r.route_completion, 0)}
+                  {isFailure(r.outcome) ? '✕' : '✓'} {d} {r.failure?.kind ?? OUTCOME_LABEL[r.outcome]} · 완주 {pct(r.route_completion, 0)}
                 </span>
               )}
-              {clipSet.has(`v1/${s.scene_id}`) && <span className="has-clip">MetaDrive 영상</span>}
+              {clipSet.has(`${d}/${s.scene_id}`) && <span className="has-clip">MetaDrive 영상</span>}
               {s.split === 'test' && <span className="test-badge">{TEST_BADGE}</span>}
             </li>
           )

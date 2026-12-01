@@ -58,3 +58,23 @@ test.describe('휴대폰 세로 화면', () => {
     await expect(page.getByRole('button', { name: '정지', exact: true })).toBeVisible()
   })
 })
+
+test('실패 분석 페이지: 개발용 안내와 유형·위치 표', async ({ page }) => {
+  await page.goto('/failures')
+  await expect(page.getByText('실패 분석은 개발용 세트에서만 합니다')).toBeVisible()
+  await expect(page.getByRole('table')).toBeVisible()
+})
+
+test('버전 비교: 범례에 두 운전자', async ({ page }) => {
+  await page.goto(`/scenes/${await heroId(page)}?driver=v2&compare=v1`)
+  await expect(page.getByTestId('chart-legend').first()).toContainText('v1')
+  await expect(page.getByTestId('chart-legend').first()).toContainText('v2')
+})
+
+test('비교 대상 결과가 없으면 안내', async ({ page }) => {
+  const idx = await (await page.request.get('/data/index.json')).json()
+  const scene = idx.scenes.find((s: { results: Record<string, unknown> }) => !('v2' in s.results))
+  test.skip(!scene, 'v2가 빠진 장면이 없는 데이터')
+  await page.goto(`/scenes/${scene.scene_id}?driver=v1&compare=v2`)
+  await expect(page.getByText('이 운전자의 결과가 없습니다')).toBeVisible()
+})

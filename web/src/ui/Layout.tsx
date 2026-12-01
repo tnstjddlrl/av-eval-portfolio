@@ -10,6 +10,7 @@ export function Layout() {
           <NavLink to="/" end>{t('nav.home')}</NavLink>
           <NavLink to="/scorecard">{t('nav.scorecard')}</NavLink>
           <NavLink to="/scenes">{t('nav.scenes')}</NavLink>
+          <NavLink to="/failures">{t('nav.failures')}</NavLink>
           <NavLink to="/about">{t('nav.about')}</NavLink>
         </nav>
       </header>

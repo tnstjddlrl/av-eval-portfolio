@@ -2,6 +2,7 @@ import aiDisclosure from '../content/ko/ai-disclosure.md?raw'
 import evaluation from '../content/ko/evaluation-method.md?raw'
 import limitations from '../content/ko/limitations.md?raw'
 import v1 from '../content/ko/v1-lane-keeping.md?raw'
+import v2 from '../content/ko/v2-frenet.md?raw'
 import { t } from '../i18n'
 import { Markdown } from '../ui/Markdown'
 
@@ -12,6 +13,10 @@ export default function About() {
       <section>
         <h2>v1 차선 유지</h2>
         <Markdown source={v1} />
+      </section>
+      <section>
+        <h2>v2 차선 변경·회피</h2>
+        <Markdown source={v2} />
       </section>
       <section>
         <h2>평가 방법</h2>

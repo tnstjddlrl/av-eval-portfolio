@@ -84,18 +84,24 @@ export interface Scene3DProps {
   ego: Pose
   others: AgentPose[]
   plan: [number, number][] | null
+  /** 비교 운전자의 내 차·계획 경로 (비교 색, 반투명) */
+  ghost?: { pose: Pose; plan: [number, number][] | null }
   follow: boolean
   onUserMove: () => void
 }
 
-export default function Scene3D({ map, ego, others, plan, follow, onUserMove }: Scene3DProps) {
+function planGeometry(plan: [number, number][] | null | undefined): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry()
+  if (plan && plan.length > 1) g.setFromPoints(plan.map(([x, y]) => toV(x, y, 0.2)))
+  return g
+}
+
+export default function Scene3D({ map, ego, others, plan, ghost, follow, onUserMove }: Scene3DProps) {
   const controls = useRef(null)
-  const planGeo = useMemo(() => {
-    const g = new THREE.BufferGeometry()
-    if (plan && plan.length > 1) g.setFromPoints(plan.map(([x, y]) => toV(x, y, 0.2)))
-    return g
-  }, [plan])
+  const planGeo = useMemo(() => planGeometry(plan), [plan])
+  const ghostPlanGeo = useMemo(() => planGeometry(ghost?.plan), [ghost?.plan])
   const accent = cssVar('--accent', '#2f5bd3')
+  const compareColor = cssVar('--compare', '#b45309')
   return (
     <Canvas orthographic camera={{ zoom: 7, position: [ego.x, 100, -ego.y], up: [0, 0, -1], near: 0.1, far: 1000 }} dpr={[1, 2]}>
       <color attach="background" args={[cssVar('--map-bg', '#9ca19b')]} />
@@ -111,6 +117,18 @@ export default function Scene3D({ map, ego, others, plan, follow, onUserMove }: 
         <primitive object={planGeo} attach="geometry" />
         <lineBasicMaterial color={accent} />
       </line>
+      {ghost && (
+        <>
+          <mesh position={toV(ghost.pose.x, ghost.pose.y, 0.55)} rotation={[0, ghost.pose.heading, 0]}>
+            <boxGeometry args={[4.6, 1.1, 1.9]} />
+            <meshBasicMaterial color={compareColor} transparent opacity={0.85} />
+          </mesh>
+          <line>
+            <primitive object={ghostPlanGeo} attach="geometry" />
+            <lineBasicMaterial color={compareColor} />
+          </line>
+        </>
+      )}
     </Canvas>
   )
 }
