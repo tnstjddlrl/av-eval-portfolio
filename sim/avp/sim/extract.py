@@ -1,0 +1,134 @@
+"""MetaDrive 상태를 프레임·지도·기준 경로로 바꾸는 계층. MetaDrive 의존은 이 파일에 모은다."""
+from __future__ import annotations
+
+import numpy as np
+
+from avp.control import find_lead, project_to_path
+from avp.frames import Agent, Ego, Frame, Line, MapGeometry, Outcome
+
+# 측정(2026-12-01, MetaDrive 0.4.3): 조향 행동 +0.5를 30스텝 → heading 증가(왼쪽/반시계)
+STEER_SIGN = 1
+
+
+def max_steer_rad(env) -> float:
+    return float(np.deg2rad(env.agent.max_steering))
+
+
+def _line_kind(line_type) -> str | None:
+    t = str(line_type).upper()
+    if "SOLID" in t:
+        return "solid"
+    if "BROKEN" in t:
+        return "broken"
+    if "EDGE" in t or "BOUNDARY" in t or "SIDE" in t:
+        return "edge"
+    return None
+
+
+def _sample_s(length: float, step: float = 1.0) -> np.ndarray:
+    s = np.arange(0.0, length, step)
+    return np.append(s, length)
+
+
+def extract_map(env) -> MapGeometry:
+    """모든 차선의 양쪽 경계선을 1m 간격으로 샘플. 이웃 차선과 겹치는 경계는 한 번만."""
+    lines: list[Line] = []
+    seen: set[tuple] = set()
+    for lane in env.current_map.road_network.get_all_lanes():
+        for side in (0, 1):
+            kind = _line_kind(lane.line_types[side])
+            if kind is None:
+                continue
+            lateral = (side - 0.5) * lane.width
+            pts = tuple((float(p[0]), float(p[1])) for p in (lane.position(s, lateral) for s in _sample_s(lane.length)))
+            key = tuple(sorted([tuple(np.round(pts[0], 1)), tuple(np.round(pts[-1], 1))]))
+            if key in seen:
+                continue
+            seen.add(key)
+            lines.append(Line(kind=kind, pts=pts))
+    return MapGeometry(lines=tuple(lines))
+
+
+def _others(env):
+    return [v for v in env.engine.traffic_manager.vehicles if v is not env.agent]
+
+
+def extract_frame(env, t: float, plan, id_map: dict[str, int], radius: float = 80.0) -> Frame:
+    a = env.agent
+    ex, ey = float(a.position[0]), float(a.position[1])
+    ego = Ego(x=ex, y=ey, heading=float(a.heading_theta), speed=float(a.speed),
+              steer=float(a.steering), throttle=float(a.throttle_brake))
+    others = []
+    for v in _others(env):
+        x, y = float(v.position[0]), float(v.position[1])
+        if np.hypot(x - ex, y - ey) > radius:
+            continue
+        vid = id_map.setdefault(v.name, len(id_map))
+        others.append(Agent(id=vid, x=x, y=y, heading=float(v.heading_theta), length=float(v.top_down_length),
+                            width=float(v.top_down_width), speed=float(v.speed)))
+    return Frame(t=t, ego=ego, others=tuple(others), plan=None if plan is None else tuple(plan))
+
+
+def _route_lanes(env) -> list:
+    """현재 차선 + 내비게이션 경로(checkpoints)를 따라 이어지는 차선들(같은 차선 번호 우선)."""
+    lane = env.agent.lane
+    _, end, idx = lane.index
+    cps = list(env.agent.navigation.checkpoints)
+    graph = env.current_map.road_network.graph
+    lanes = [lane]
+    if end not in cps:
+        return lanes
+    i = cps.index(end)
+    for a, b in zip(cps[i:], cps[i + 1:]):
+        cand = graph.get(a, {}).get(b)
+        if not cand:
+            break
+        lanes.append(cand[min(idx, len(cand) - 1)])
+    return lanes
+
+
+def reference_path(env, ahead_m: float = 60.0, step_m: float = 1.0) -> np.ndarray:
+    """내 위치부터 앞쪽 ahead_m까지 차선 중심선 점들(1m 간격)."""
+    lanes = _route_lanes(env)
+    s0 = float(np.clip(lanes[0].local_coordinates(env.agent.position)[0], 0.0, lanes[0].length))
+    pts: list = []
+    total = 0.0
+    s = s0
+    for k, lane in enumerate(lanes):
+        while s <= lane.length and total <= ahead_m:
+            pts.append(lane.position(s, 0.0))
+            s += step_m
+            total += step_m
+        if total > ahead_m:
+            break
+        s -= lane.length  # 남은 거리를 다음 차선 시작에서 이어감
+    return np.array(pts, dtype=float).reshape(-1, 2)
+
+
+def lead_in_lane(env, max_range: float = 100.0) -> tuple[float, float] | None:
+    """기준 경로에 투영해 같은 차선의 앞차 (범퍼 간 거리, 속도)를 찾는다. 차선 조각 경계를 넘어서도 동작."""
+    others = _others(env)
+    if not others:
+        return None
+    path = reference_path(env, ahead_m=max_range)
+    pts = np.array([[v.position[0], v.position[1]] for v in others], dtype=float)
+    sd = project_to_path(path, pts)
+    half_width = env.agent.lane.width / 2.0
+    cand = [(float(s), float(d), float(v.speed)) for (s, d), v in zip(sd, others)]
+    return find_lead(0.0, cand, half_width, ego_length=float(env.agent.top_down_length), max_range=max_range)
+
+
+def route_completion(env) -> float:
+    return float(env.agent.navigation.route_completion)
+
+
+def outcome_from_info(info: dict, truncated: bool) -> Outcome:
+    if info.get("crash_vehicle"):
+        return "crash_vehicle"
+    if info.get("crash_object") or info.get("crash_building") or info.get("crash_human"):
+        return "crash_object"
+    if info.get("out_of_road") or info.get("crash_sidewalk"):
+        return "out_of_road"
+    if info.get("arrive_dest"):
+        return "arrived"
+    return "timeout"

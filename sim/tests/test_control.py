@@ -79,3 +79,22 @@ def test_action_mapping_clips():
     assert accel_to_throttle(0.75) == pytest.approx(0.5)
     assert steer_to_action(1.0, max_steer_rad=0.5, sign=1) == 1.0
     assert steer_to_action(0.1, max_steer_rad=0.5, sign=-1) == pytest.approx(-0.2)
+
+
+def test_project_to_path_straight():
+    from avp.control import project_to_path
+
+    sd = project_to_path(STRAIGHT, np.array([[10.0, 1.0], [5.0, -2.0], [-3.0, 0.5]]))
+    assert sd[0] == pytest.approx([10.0, 1.0])  # 왼쪽 = d 양수
+    assert sd[1] == pytest.approx([5.0, -2.0])
+    assert sd[2][0] == pytest.approx(-3.0)  # 경로 시작보다 뒤 = s 음수
+
+
+def test_project_to_path_follows_corner():
+    from avp.control import project_to_path
+
+    corner = np.array([[x, 0.0] for x in range(11)] + [[10.0, y] for y in range(1, 11)], dtype=float)
+    # 꺾인 뒤 구간(+y 방향)에서 x=9는 진행 방향 기준 왼쪽 1m
+    sd = project_to_path(corner, np.array([[9.0, 5.0], [11.0, 5.0]]))
+    assert sd[0] == pytest.approx([15.0, 1.0])
+    assert sd[1] == pytest.approx([15.0, -1.0])

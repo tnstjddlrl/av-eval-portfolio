@@ -86,6 +86,35 @@ def find_lead(
     return best[0] - ego_length, best[1]
 
 
+def project_to_path(path: np.ndarray, pts: np.ndarray) -> np.ndarray:
+    """점들을 경로(폴리라인)에 투영해 (s: 경로를 따라 간 거리, d: 왼쪽 양수 횡거리)를 돌려준다.
+
+    가장 가까운 선분 위에 투영하며, 첫 선분 앞(뒤쪽 점)은 s가 음수가 되도록 연장한다.
+    """
+    path = np.asarray(path, dtype=float).reshape(-1, 2)
+    pts = np.asarray(pts, dtype=float).reshape(-1, 2)
+    if len(pts) == 0 or len(path) < 2:
+        return np.zeros((len(pts), 2))
+    a, b = path[:-1], path[1:]
+    seg = b - a
+    seg_len = np.hypot(seg[:, 0], seg[:, 1])
+    seg_len = np.where(seg_len < 1e-9, 1e-9, seg_len)
+    tan = seg / seg_len[:, None]
+    cum = np.concatenate([[0.0], np.cumsum(seg_len)[:-1]])
+    rel = pts[:, None, :] - a[None, :, :]  # (N, M, 2)
+    along = (rel * tan[None]).sum(-1)  # (N, M)
+    t = np.clip(along, 0.0, seg_len[None])
+    t[:, 0] = np.minimum(along[:, 0], seg_len[0])  # 첫 선분은 뒤로 연장
+    proj = a[None] + tan[None] * t[..., None]
+    dist = np.hypot(*(pts[:, None, :] - proj).transpose(2, 0, 1))
+    j = np.argmin(dist, axis=1)
+    n = np.arange(len(pts))
+    s = cum[j] + t[n, j]
+    r = rel[n, j]
+    d = tan[j, 0] * r[:, 1] - tan[j, 1] * r[:, 0]
+    return np.stack([s, d], axis=1)
+
+
 def accel_to_throttle(a: float, a_max: float = 1.5, b: float = 3.0) -> float:
     """가속도를 MetaDrive 가속/제동 행동(-1..1)으로 바꾼다."""
     u = a / a_max if a >= 0 else a / b
