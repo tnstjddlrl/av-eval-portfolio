@@ -64,3 +64,37 @@ def test_v2_brakes_when_blocked(md_env):  # Review Focus 2
     with patch("avp.drivers.v2_frenet.select", return_value=None):
         action, _ = d.act(env)
     assert action[1] < 0
+
+
+def test_lane_offsets_never_cross_solid_lines(md_env):
+    # 구현과 독립적으로: 옆 차선 후보마다 두 차선 중심의 중간점에서 가장 가까운 지도 선이 점선이어야 한다
+    import numpy as np
+
+    from avp.control import project_to_path
+    from avp.drivers.v1_lane_keep import V1LaneKeep
+    from avp.sim.extract import extract_map
+    from avp.frenet import to_xy
+
+    checked = 0
+    for seed in range(8):
+        env = md_env("dev", "mid", {"traffic_density": 0.0})
+        env.reset(seed=seed)
+        lines = [(ln.kind, np.asarray(ln.pts)) for ln in extract_map(env).lines]
+        drv = V1LaneKeep()
+        drv.reset(env)
+        for k in range(400):
+            if k % 10 == 0:
+                path = reference_path(env, ahead_m=80.0)
+                if len(path) >= 2:
+                    d0 = project_to_path(path, np.asarray([env.agent.position], dtype=float))[0, 1]
+                    for off in lane_offsets(env, path):
+                        if abs(off - d0) < 1.0:
+                            continue
+                        mid = to_xy(path, np.array([0.0]), np.array([(off + d0) / 2]))[0]
+                        kind = min(lines, key=lambda kl: np.min(np.hypot(*(kl[1] - mid).T)))[0]
+                        assert kind == "broken", (seed, k, off)
+                        checked += 1
+            _, _, term, trunc, _ = env.step(drv.act(env)[0])
+            if term or trunc:
+                break
+    assert checked > 0

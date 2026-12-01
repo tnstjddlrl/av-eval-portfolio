@@ -140,16 +140,24 @@ def lane_offsets(env, path: np.ndarray) -> list[float]:
     """현재 도로에 실제로 있는 차선 중 현재·바로 옆(번호 ±1) 차선 중심의 d 값(기준 경로 투영, 왼쪽 +).
 
     차선 번호의 좌우 방향을 가정하지 않고 실제 차선 중심점을 투영해 구한다(Review Focus 1).
+    옆 차선은 사이 경계선이 점선일 때만 넣는다(실선·가장자리 너머 금지).
     """
     a, b, idx = env.agent.lane.index
     lanes = env.current_map.road_network.graph[a][b]
     pos = np.asarray(env.agent.position, dtype=float)
+    cur = lanes[idx] if 0 <= idx < len(lanes) else env.agent.lane
     pts = []
     for k in (idx - 1, idx, idx + 1):
         if 0 <= k < len(lanes):
             lane = lanes[k]
             s_lane = float(np.clip(lane.local_coordinates(pos)[0], 0.0, lane.length))
-            pts.append(lane.position(s_lane, 0.0))
+            center = lane.position(s_lane, 0.0)
+            if k != idx:
+                # 실선·가장자리 너머로는 차선을 바꾸지 않는다: 현재 차선의 그쪽 경계선이 점선일 때만 후보
+                side = 0 if cur.local_coordinates(np.asarray(center, dtype=float))[1] < 0 else 1
+                if "BROKEN" not in str(cur.line_types[side]).upper():
+                    continue
+            pts.append(center)
     sd = project_to_path(path, np.asarray(pts, dtype=float))
     return sorted(float(d) for d in sd[:, 1])
 
