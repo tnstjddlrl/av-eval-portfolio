@@ -1,20 +1,31 @@
-/* 디자인 토큰 — 임시 중립값. 시각 방향 결정(결정 기록 0003) 후 값만 바꾼다. */
+/* 디자인 토큰 — 결정 기록 0003 "도로 도면" */
 :root {
-  --bg: #f7f7f5;
-  --surface: #ffffff;
-  --text: #1c1c1a;
-  --muted: #6b6b66;
-  --accent: #2f5bd3;
-  --ok: #1f8a4c;
-  --bad: #c2412d;
-  --test-badge: #8a5a00;
-  --line: #d9d9d4;
+  --paper: #eef0ea;
+  --surface: #eef0ea;
+  --ink: #22272b;
+  --text: #22272b;
+  --muted: #5e666b;
+  --map-bg: #9ca19b;
+  --map-frame: #c9cdc6;
+  --map-line: #ffffff;
+  --map-solid: #ffffff;
+  --map-broken: #e3e6e0;
+  --map-edge: #ffffff;
+  --vehicle: #e9ebe6;
+  --yellow: #e8a100;
+  --ego: #1f5fbf;
+  --accent: #1f5fbf;
+  --limit: #9a5b00;
+  --bad: #b3261e;
+  --ok: #2e7d4f;
+  --test-badge: #9a5b00;
+  --line: #22272b;
   --space: 8px;
-  --radius: 6px;
-  --font: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  --font: 'IBM Plex Sans KR', system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif;
   color: var(--text);
-  background: var(--bg);
+  background: var(--paper);
   font-family: var(--font);
+  font-variant-numeric: tabular-nums;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }

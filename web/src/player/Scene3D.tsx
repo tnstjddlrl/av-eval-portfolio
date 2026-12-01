@@ -98,7 +98,7 @@ export default function Scene3D({ map, ego, others, plan, follow, onUserMove }: 
   const accent = cssVar('--accent', '#2f5bd3')
   return (
     <Canvas orthographic camera={{ zoom: 7, position: [ego.x, 100, -ego.y], up: [0, 0, -1], near: 0.1, far: 1000 }} dpr={[1, 2]}>
-      <color attach="background" args={[cssVar('--surface', '#ffffff')]} />
+      <color attach="background" args={[cssVar('--map-bg', '#9ca19b')]} />
       <MapControls ref={controls} enableRotate={false} screenSpacePanning onStart={onUserMove} />
       <Follow target={ego} enabled={follow} controls={controls} />
       <MapLines map={map} />
