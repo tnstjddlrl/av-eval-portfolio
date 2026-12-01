@@ -129,3 +129,8 @@ td small { color: var(--muted); font-weight: 400; }
   .num b { font-size: 36px; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+
+/* 대표 장면을 불러오는 동안 재생기 크기만큼 자리를 잡아 둔다 (레이아웃 밀림 방지) */
+.hero-player > .loading,
+.hero-player > .error-state { aspect-ratio: 16 / 10.4; display: grid; place-items: center; border: 2px solid var(--ink); background: var(--map-bg); }
+.site-main > .loading { min-height: 70vh; }

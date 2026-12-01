@@ -34,6 +34,13 @@ export default function About() {
         </ul>
         <p className="note">저장소의 docs/decisions/ 에 전문이 있습니다.</p>
       </section>
+      <section>
+        <h2>저장소</h2>
+        <p>
+          <a href="https://github.com/tnstjddlrl/av-eval-portfolio">github.com/tnstjddlrl/av-eval-portfolio</a> — 코드, 설계 문서,
+          결정 기록, 원리 자료·예상 면접 질문
+        </p>
+      </section>
     </article>
   )
 }
