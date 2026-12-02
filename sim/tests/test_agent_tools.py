@@ -136,3 +136,36 @@ def test_ego_size_matches_metadrive():
     from metadrive.component.vehicle.vehicle_type import DefaultVehicle
 
     assert EGO_SIZE == (DefaultVehicle.DEFAULT_LENGTH, DefaultVehicle.DEFAULT_WIDTH)
+
+
+def test_internal_type_error_is_not_an_input_error(tmp_path, monkeypatch):  # 사소 항목
+    import avp.agent.tools as tools
+
+    data = tmp_path / "data"
+    _write_ep(data, _failed("dev-mid-00001", "dev", 1, "앞차 추돌"))
+    box = ToolBox(data)
+    with pytest.raises(ToolError, match="입력이 맞지 않음"):
+        box.call("scene_summary", {"driver": "v2", "scene_id": "dev-mid-00001", "extra": 1, "purpose": "x"}, "c1")
+
+    def bug(path):
+        raise TypeError("도구 내부 버그")
+
+    monkeypatch.setattr(tools, "_full", bug)
+    with pytest.raises(TypeError):
+        box.call("scene_summary", {"driver": "v2", "scene_id": "dev-mid-00001", "purpose": "x"}, "c2")
+
+
+def test_clipped_time_is_flagged(tmp_path):  # 사소 항목: 시각을 장면 길이로 자른 것도 표시
+    data = tmp_path / "data"
+    _write_ep(data, _failed("dev-mid-00001", "dev", 1, "앞차 추돌", n=100))
+    box = ToolBox(data)
+    ts = box.call("timeseries", {"driver": "v2", "scene_id": "dev-mid-00001", "t_from": -5, "t_to": 1e6, "step": 0.5,
+                                 "purpose": "x"}, "c1")
+    assert ts["truncated"] is False and ts["clipped"] is True
+    ok = box.call("timeseries", {"driver": "v2", "scene_id": "dev-mid-00001", "t_from": 1, "t_to": 2, "step": 0.5,
+                                 "purpose": "x"}, "c2")
+    assert ok["clipped"] is False
+    sur = box.call("surroundings", {"driver": "v2", "scene_id": "dev-mid-00001", "t": 99, "purpose": "x"}, "c3")
+    assert sur["clipped"] is True and sur["t"] == 9.9
+    plan = box.call("plan_at", {"driver": "v2", "scene_id": "dev-mid-00001", "t": 1.0, "purpose": "x"}, "c4")
+    assert plan["clipped"] is False

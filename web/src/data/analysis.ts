@@ -1,5 +1,5 @@
 // AI 실패 분석 화면의 근거 표기·링크 (결정 기록 0011)
-import type { AnalysisEvidence } from './types'
+import type { AnalysisEvidence, TraceCall } from './types'
 
 /** JSON Pointer에서 값 이름: 숫자가 아닌 마지막 두 조각(front.gap_m, v1.outcome — ~1 → /, ~0 → ~) */
 function valueName(pointer: string): string {
@@ -24,4 +24,10 @@ export function evidenceHref(e: AnalysisEvidence, publicScenes: Set<string>): st
   if (e.t !== null) q.set('t', String(e.t))
   const qs = q.toString()
   return `/scenes/${encodeURIComponent(e.scene_id)}${qs ? `?${qs}` : ''}`
+}
+
+/** 실행한 호출과, 한도를 넘어 실행하지 않고 거절한 호출 수 */
+export function traceCounts(trace: TraceCall[]): { run: number; refused: number } {
+  const refused = trace.filter((c) => c.refused).length
+  return { run: trace.length - refused, refused }
 }

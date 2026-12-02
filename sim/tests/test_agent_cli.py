@@ -286,3 +286,54 @@ def test_check_failure_still_saves_paid_session(tmp_path, monkeypatch, capsys): 
     _run_cli(["analyze", "--data", str(data)], monkeypatch, _script())
     a = json.loads(next((data / "analysis").glob("*.json")).read_text("utf-8"))
     assert a["status"] == "중단" and a["stop"].startswith("근거 확인 오류") and a["ai_report"] and a["trace"]
+
+
+def test_reaccept_keeps_first_verified_date():  # 사소 항목
+    v = _verified()
+    md = review_markdown(v).replace("검증: 아니오", "검증: 예")
+    assert apply_review(v, md, "2026-12-09")["review"]["verified_at"] == "2026-12-03"
+    edited = apply_review(v, md.replace("실패 3장면 (가)", "실패 3장면 (다시 고침)"), "2026-12-09")
+    assert edited["review"]["verified_at"] == "2026-12-09"
+
+
+def test_heading_kind_change_warns():  # 사소 항목: 제목의 종류·확신은 바꿀 수 없다고 알린다
+    a = _analysis()
+    md = review_markdown(a).replace("검증: 아니오", "검증: 예").replace("## 주장 1 · 관찰 · 확신 중간", "## 주장 1 · 원인 가설 · 확신 높음")
+    out = apply_review(a, md, "d")
+    assert out["published"]["claims"][0]["kind"] == "관찰"
+    assert any("주장 1" in w and "종류·확신" in w for w in out["review"]["warnings"])
+
+
+def test_claim_order_swap_is_accepted():  # Task 4 판정 고정: 순서를 바꿔도 번호로 짝짓는다
+    a = _analysis()
+    md = review_markdown(a).replace("검증: 아니오", "검증: 예")
+    head, rest = md.split("## 주장 1", 1)
+    c1, rest = rest.split("## 주장 2", 1)
+    c2, tail = rest.split("## 주장 3", 1)
+    swapped = head + "## 주장 2" + c2 + "## 주장 1" + c1 + "## 주장 3" + tail
+    out = apply_review(a, swapped, "d")
+    assert [c["text"] for c in out["published"]["claims"]] == ["실패 3장면 (가)", "실패 3장면 (나)", "실패 3장면 (다)"]
+
+
+def test_key_file_permission_warning(tmp_path, capsys, no_env_key):  # 사소 항목
+    key = tmp_path / "claudekey"
+    key.write_text(FAKE_KEY, "utf-8")
+    key.chmod(0o644)
+    assert an.load_api_key(tmp_path) == FAKE_KEY
+    err = capsys.readouterr().err
+    assert "chmod 600" in err and FAKE_KEY not in err
+    key.chmod(0o600)
+    an.load_api_key(tmp_path)
+    assert capsys.readouterr().err == ""
+
+
+def test_dry_run_cost_excludes_done_groups(tmp_path, monkeypatch, capsys):  # 사소 항목
+    from avp import __main__ as cli
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    data = _data(tmp_path, kinds=("앞차 추돌", "측면 충돌"))
+    _run_cli(["analyze", "--data", str(data), "--max-groups", "1"], monkeypatch, _script())
+    capsys.readouterr()
+    assert cli.main(["analyze", "--data", str(data), "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "묶음 2개(실행할 것 1개)" in out and "최대 추정 비용 $1.50" in out

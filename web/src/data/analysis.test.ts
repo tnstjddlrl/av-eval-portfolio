@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { evidenceHref, evidenceLabel } from './analysis'
+import { evidenceHref, evidenceLabel, traceCounts } from './analysis'
 import type { AnalysisEvidence } from './types'
 
 const ev: AnalysisEvidence = {
@@ -30,4 +30,10 @@ test('근거가 분석 대상과 다른 운전자의 값이면 그 운전자를 
     'reference · by_kind.x = 3',
   )
   expect(evidenceHref(v1, new Set(['dev-mid-00001']))).toBe('/scenes/dev-mid-00001?driver=v1')
+})
+
+test('도구 호출 수: 한도 초과로 거절한 호출은 따로 센다', () => {
+  const call = (id: string, refused?: boolean) => ({ id, tool: 'timeseries', purpose: '', input: {}, output: {}, is_error: !!refused, refused })
+  expect(traceCounts([call('c1'), call('c2'), call('c3', true)])).toEqual({ run: 2, refused: 1 })
+  expect(traceCounts([call('c1')])).toEqual({ run: 1, refused: 0 }) // refused가 없는 예전 기록
 })

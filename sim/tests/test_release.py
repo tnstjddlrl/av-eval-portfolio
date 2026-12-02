@@ -117,3 +117,26 @@ def test_release_flags_api_key(tmp_path):  # Review Focus 4
     probs = release_problems(repo)
     assert any("API 키로 보이는 문자열" in p and "analysis.json" in p for p in probs)
     assert all(fake not in p for p in probs)  # 문제 문장에도 키를 그대로 쓰지 않는다
+
+
+def test_release_flags_group_without_claims(tmp_path):  # 사소 항목
+    repo = make_repo(tmp_path)
+    (_site(repo) / "analysis.json").write_text(json.dumps({"groups": [{"id": "g", "verified_at": "d", "claims": []}]}))
+    assert any("주장이 없는 AI 분석" in p for p in release_problems(repo))
+
+
+def test_release_scans_large_files(tmp_path):  # 사소 항목: 20MB가 넘어도 건너뛰지 않는다
+    repo = make_repo(tmp_path)
+    fake = "sk-ant-" + "api03" + "Q" * 30
+    (_site(repo) / "big.json").write_text('{"x":"' + "a" * 21_000_000 + fake + '"}', "utf-8")
+    assert any("API 키로 보이는 문자열" in p and "big.json" in p for p in release_problems(repo))
+
+
+def test_release_flags_key_in_git_tracked_file(tmp_path):  # 사소 항목(테스트 빈틈): git 추적 파일 검사
+    import subprocess
+
+    repo = make_repo(tmp_path)
+    (repo / "notes.txt").write_text("키: " + "sk-ant-" + "api03" + "W" * 30, "utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "notes.txt"], cwd=repo, check=True)
+    assert any("notes.txt" in p for p in release_problems(repo))

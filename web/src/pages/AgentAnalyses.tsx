@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { evidenceHref, evidenceLabel } from '../data/analysis'
+import { evidenceHref, evidenceLabel, traceCounts } from '../data/analysis'
 import { TOOL_LABEL } from '../data/labels'
 import type { AnalysisClaim, AnalysisGroup, AnalysisSiteJson } from '../data/types'
 import { NuScenesSourceLine } from '../ui/Attribution'
@@ -40,16 +40,18 @@ function Claim({ c, scenes, driver }: { c: AnalysisClaim; scenes: Set<string>; d
 }
 
 function Trace({ g }: { g: AnalysisGroup }) {
+  const { run, refused } = traceCounts(g.trace)
   return (
     <details className="trace">
       <summary>
-        도구 호출 기록 {g.trace.length}회 · 추정 비용 ${g.usage.cost_usd_est.toFixed(2)}
+        도구 호출 기록 {run}회{refused > 0 && ` (한도를 넘어 거절 ${refused}회)`} · 추정 비용 ${g.usage.cost_usd_est.toFixed(2)}
       </summary>
       <ol>
         {g.trace.map((c) => (
           <li key={c.id}>
             <span className="call-id">{c.id}</span> {TOOL_LABEL[c.tool] ?? c.tool}
-            {c.is_error && <span className="trace-error">오류</span>} — {c.purpose}
+            {c.refused ? <span className="trace-error">거절(한도)</span> : c.is_error && <span className="trace-error">오류</span>} —{' '}
+            {c.purpose}
             <details>
               <summary>입력·결과</summary>
               <pre>{JSON.stringify(c.input)}</pre>
@@ -101,7 +103,23 @@ function Group({ g, scenes, label }: { g: AnalysisGroup; scenes: Set<string>; la
 }
 
 /** 실패 분석 화면의 "AI 실패 분석 (본인 검증)" 절. 검증된 묶음이 없으면 아무것도 그리지 않는다. */
-export function AgentAnalyses({ analysis, scenes, labels }: { analysis: AnalysisSiteJson | null; scenes: Set<string>; labels: Record<string, string> }) {
+export function AgentAnalyses({
+  analysis,
+  scenes,
+  labels,
+}: {
+  /** 'error' = 파일이 있지만 읽지 못함(깨짐·네트워크) — 화면의 나머지는 그대로 보여 준다 */
+  analysis: AnalysisSiteJson | null | 'error'
+  scenes: Set<string>
+  labels: Record<string, string>
+}) {
+  if (analysis === 'error')
+    return (
+      <section className="agent-analyses">
+        <h2>AI 실패 분석 (본인 검증)</h2>
+        <p className="note">AI 분석 파일을 불러오지 못했습니다. 위 표와 아래 설명은 그대로 볼 수 있습니다.</p>
+      </section>
+    )
   if (!analysis || analysis.groups.length === 0) return null
   return (
     <section className="agent-analyses" aria-labelledby="agent-title">

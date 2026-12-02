@@ -114,13 +114,14 @@ def apply_review(analysis: dict, md: str, today: str) -> dict:
         raise ValueError("'## 요약' 절이 없음")
     summary = "\n".join(ln for ln in summary.split("\n") if not ln.startswith("경고:")).strip()
     found: dict[int, str] = {}
+    titles: dict[int, str] = {}
     for title, body in secs:
         cm = _CLAIM.match(title)
         if cm:
             n = int(cm.group(1))
             if n in found:
                 raise ValueError(f"주장 {n}이 두 번 있음")
-            found[n] = body
+            found[n], titles[n] = body, title
     want = set(range(1, len(draft["claims"]) + 1))
     if set(found) != want:
         raise ValueError(f"주장 번호가 초안과 다름: 빠짐 {sorted(want - set(found))}, 더 있음 {sorted(set(found) - want)}")
@@ -137,6 +138,9 @@ def apply_review(analysis: dict, md: str, today: str) -> dict:
             raise ValueError(f"주장 {n}: 본문이 비어 있음")
         if am.group(1) == "아니오":
             continue
+        if _norm(titles[n]) != _norm(f"주장 {n} · {c['kind']} · 확신 {c['confidence']}"):
+            warnings.append(f"주장 {n}: 제목의 종류·확신은 바꿀 수 없음 — 초안 값({c['kind']}, 확신 {c['confidence']}) 유지. "
+                            "다르게 보면 본문에 쓰거나 채택하지 마세요")
         if not c["supported"]:
             warnings.append(f"주장 {n}: 근거 없음 — 채택해도 공개하지 않음")
             continue
@@ -167,7 +171,8 @@ def apply_review(analysis: dict, md: str, today: str) -> dict:
     out["published"] = {"summary": summary, "summary_edited": summary_edited, "claims": claims,
                         "unknowns": unknowns, "unknowns_edited": unknowns_edited}
     out["status"] = "검증됨"
-    out["review"] = {"verified_at": today,
+    same = analysis.get("status") == "검증됨" and analysis.get("published") == out["published"]
+    out["review"] = {"verified_at": analysis["review"]["verified_at"] if same else today,  # 내용이 같으면 첫 검증 날짜
                      "edited": summary_edited or unknowns_edited or any(c["edited"] for c in claims),
                      "warnings": warnings}
     return out

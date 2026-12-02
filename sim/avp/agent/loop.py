@@ -46,6 +46,23 @@ def _usage(u) -> dict:
             "cache_write": g("cache_creation_input_tokens"), "cache_read": g("cache_read_input_tokens")}
 
 
+def _turn_usage(u, model: str) -> tuple[dict, float]:
+    """한 응답의 토큰과 추정 비용. 대체 모델로 넘어간 응답은 최상위 usage가 마지막 시도만 담으므로
+    usage.iterations(시도별, 모델 포함)를 합친다 — 시도마다 그 모델의 가격으로."""
+    its = list(getattr(u, "iterations", None) or [])
+    if not its:
+        t = _usage(u)
+        return t, estimate_usd(t, model)
+    total = {"input_tokens": 0, "output_tokens": 0, "cache_write": 0, "cache_read": 0}
+    cost = 0.0
+    for it in its:
+        t = _usage(it)
+        cost += estimate_usd(t, getattr(it, "model", None) or model)
+        for k in total:
+            total[k] += t[k]
+    return total, cost
+
+
 def _request(messages: list, toolbox: ToolBox, limits: Limits) -> dict:
     return {
         "model": MODEL,
@@ -70,6 +87,7 @@ def run_session(client, toolbox: ToolBox, group: Group, *, task_text: str, limit
     trace: list[dict] = []
     turns: list[dict] = []
     usage = {"input_tokens": 0, "output_tokens": 0, "cache_write": 0, "cache_read": 0}
+    spent = 0.0
     model, report, nudged = MODEL, None, False
     status, stop = "중단", "턴 한도"
     for _ in range(limits.max_turns):
@@ -81,7 +99,8 @@ def run_session(client, toolbox: ToolBox, group: Group, *, task_text: str, limit
             stop = f"API 오류: {type(e).__name__}"
             break
         model = getattr(resp, "model", None) or model
-        u = _usage(resp.usage)
+        u, turn_cost = _turn_usage(resp.usage, model)
+        spent += turn_cost
         for k in usage:
             usage[k] += u[k]
         uses = [b for b in resp.content if b.type == "tool_use"]
@@ -106,15 +125,15 @@ def run_session(client, toolbox: ToolBox, group: Group, *, task_text: str, limit
             break
         if uses:
             messages.append({"role": "user", "content": [_run_tool(toolbox, b, trace, limits) for b in uses]})
-        cost = estimate_usd(usage, model)
+        cost = spent
         if cost >= limits.session_usd:
             stop = "비용 상한"
             break
-        calls = len(trace)
+        calls = sum(not c["refused"] for c in trace)
         if uses and not nudged and (calls >= limits.max_tool_calls or cost >= 0.8 * limits.session_usd):
             messages.append({"role": "system", "content": NUDGE})
             nudged = True
-    usage["cost_usd_est"] = round(estimate_usd(usage, model), 4)
+    usage["cost_usd_est"] = round(spent, 4)
     return {"status": status, "stop": stop, "report": report, "trace": trace, "turns": turns, "usage": usage,
             "model": model}
 
@@ -123,8 +142,10 @@ def _run_tool(toolbox: ToolBox, block, trace: list[dict], limits: Limits) -> dic
     cid = f"c{len(trace) + 1}"
     args = block.input if isinstance(block.input, dict) else {}
     entry = {"id": cid, "tool": block.name, "purpose": str(args.get("purpose", "")),
-             "input": {k: v for k, v in args.items() if k != "purpose"}, "output": None, "is_error": False}
-    if len(trace) >= limits.max_tool_calls:
+             "input": {k: v for k, v in args.items() if k != "purpose"}, "output": None, "is_error": False,
+             "refused": False}
+    if sum(not c["refused"] for c in trace) >= limits.max_tool_calls:
+        entry["refused"] = True  # 실행하지 않음 — 사이트의 "도구 호출 N회"에서 따로 센다
         out, err = {"call_id": cid, "error": f"도구 호출 한도({limits.max_tool_calls}회)에 도달 — 지금까지의 근거로 "
                                             "보고서를 쓰세요"}, True
     else:

@@ -68,6 +68,8 @@ def _analysis_problems(site: Path) -> list[str]:
     for g in json.loads(path.read_text("utf-8")).get("groups", []):
         if not g.get("verified_at"):
             problems.append(f"검증되지 않은 AI 분석이 공개 묶음에 있음: {g.get('id')}")
+        if not g.get("claims"):
+            problems.append(f"주장이 없는 AI 분석이 공개 묶음에 있음: {g.get('id')}")
         if any(not c.get("supported") or not any(e.get("ok") for e in c.get("evidence", [])) for c in g.get("claims", [])):
             problems.append(f"근거 없는 주장이 공개 묶음에 있음: {g.get('id')}")
     return problems
@@ -84,11 +86,21 @@ def _key_problems(root: Path, site: Path) -> list[str]:
     problems = []
     for f in files:
         try:
-            if f.stat().st_size > 20_000_000:
-                continue
-            text = f.read_text("utf-8", errors="ignore")
+            found = _has_key(f)
         except OSError:
-            continue
-        if API_KEY.search(text):
+            continue  # git이 추적하지만 지워진 파일 등
+        if found:
             problems.append(f"API 키로 보이는 문자열이 있음: {f.relative_to(root) if f.is_relative_to(root) else f}")
     return problems
+
+
+def _has_key(path: Path, chunk: int = 1 << 20) -> bool:
+    """큰 파일도 건너뛰지 않고 1MB씩 읽는다. 조각 경계에 걸친 키를 놓치지 않게 앞 조각 끝 200자를 겹쳐 본다."""
+    tail = ""
+    with open(path, "rb") as fh:
+        while block := fh.read(chunk):
+            text = tail + block.decode("utf-8", errors="ignore")
+            if API_KEY.search(text):
+                return True
+            tail = text[-200:]
+    return False

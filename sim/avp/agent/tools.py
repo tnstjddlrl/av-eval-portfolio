@@ -4,10 +4,12 @@
 - 위치는 모두 내 차 기준이다: ahead_m = 앞(+)/뒤(-), left_m = 왼쪽(+)/오른쪽(-). 절대 좌표·지도는 주지 않는다
   (개발용 실제 장면 재생을 공개하지 않는다는 결정과 맞춤 — 호출 기록은 사이트에 공개될 수 있다).
 - 결과 크기에 상한이 있다(행 60개, 물체 8개, 장면 30개). 넘으면 truncated=True.
+  요청한 시각이 장면 밖이라 잘랐으면 clipped=True(결과의 t는 실제로 준 시각).
 - 모든 결과 맨 위에 call_id가 있다. 보고서의 근거는 (call_id, 결과 안의 JSON Pointer)로 이 값을 가리킨다.
 """
 from __future__ import annotations
 
+import inspect
 import math
 from collections import Counter
 from functools import lru_cache
@@ -153,9 +155,10 @@ class ToolBox:
             raise ToolError(f"모르는 도구: {name}")
         a = {k: v for k, v in args.items() if k != "purpose"}
         try:
-            return {"call_id": call_id, **fn(**a)}
+            inspect.signature(fn).bind(**a)
         except TypeError as e:
             raise ToolError(f"입력이 맞지 않음: {e}") from e
+        return {"call_id": call_id, **fn(**a)}  # 도구 안의 예외는 그대로(루프가 '도구 내부 오류'로 기록)
 
     def _t_list_failures(self, driver: str, suite: str, kind: str) -> dict:
         if driver not in DRIVERS:
@@ -204,17 +207,18 @@ class ToolBox:
             out["location"] = m["location"]
         return out
 
-    def _rows_idx(self, ep: dict, t_from: float, t_to: float, step: float) -> tuple[list[int], bool, float]:
+    def _rows_idx(self, ep: dict, t_from: float, t_to: float, step: float) -> tuple[list[int], bool, float, bool]:
         times = ep["frames"]["t"]
         dt, end = ep["meta"]["dt"], times[-1]
         lo, hi = sorted((min(max(float(t_from), 0.0), end), min(max(float(t_to), 0.0), end)))
+        clipped = any(not 0.0 <= float(x) <= end for x in (t_from, t_to))
         step = max(float(step), dt)
         truncated = (hi - lo) / step + 1 > MAX_ROWS + 1e-9
         if truncated:
             step = (hi - lo) / (MAX_ROWS - 1)
         k = int(math.floor((hi - lo) / step + 1e-9)) + 1
         idx = sorted({min(len(times) - 1, max(0, round((lo + j * step) / dt))) for j in range(k)})
-        return idx[:MAX_ROWS], truncated, step
+        return idx[:MAX_ROWS], truncated, step, clipped
 
     def _corridor(self, ego: Ego, others: list, front: bool) -> dict | None:
         cands = []
@@ -230,7 +234,7 @@ class ToolBox:
     def _t_timeseries(self, driver: str, scene_id: str, t_from: float, t_to: float, step: float) -> dict:
         ep = self._load(driver, scene_id)
         f, acc = ep["frames"], ep["accel"]
-        idx, truncated, used = self._rows_idx(ep, t_from, t_to, step)
+        idx, truncated, used, clipped = self._rows_idx(ep, t_from, t_to, step)
         rows = []
         for i in idx:
             e = f["ego"][i]
@@ -239,7 +243,12 @@ class ToolBox:
                          "has_plan": f["plan"][i] is not None,
                          "front": self._corridor(ego, f["others"][i], True),
                          "rear": self._corridor(ego, f["others"][i], False)})
-        return {"driver": driver, "scene_id": scene_id, "step_used": _r(used, 3), "rows": rows, "truncated": truncated}
+        return {"driver": driver, "scene_id": scene_id, "step_used": _r(used, 3), "rows": rows, "truncated": truncated,
+                "clipped": clipped}
+
+    @staticmethod
+    def _outside(ep: dict, t: float) -> bool:
+        return not 0.0 <= float(t) <= ep["frames"]["t"][-1]
 
     def _frame(self, ep: dict, t: float) -> int:
         n = len(ep["frames"]["t"])
@@ -254,7 +263,7 @@ class ToolBox:
         objs = sorted((_relative(ego, _agent(row)) for row in f["others"][i]), key=lambda r: (r["gap_m"], r["id"]))
         for o in objs:
             o.pop("rel_speed")
-        return {"driver": driver, "scene_id": scene_id, "t": f["t"][i],
+        return {"driver": driver, "scene_id": scene_id, "t": f["t"][i], "clipped": self._outside(ep, t),
                 "ego": {"speed": e[3], "accel": ep["accel"][i], "steer": e[4], "throttle": e[5]},
                 "n_objects": len(objs), "objects": objs[:MAX_OBJECTS], "truncated": len(objs) > MAX_OBJECTS}
 
@@ -263,7 +272,8 @@ class ToolBox:
         f = ep["frames"]
         i = self._frame(ep, t)
         plan = f["plan"][i]
-        out = {"driver": driver, "scene_id": scene_id, "t": f["t"][i], "has_plan": plan is not None}
+        out = {"driver": driver, "scene_id": scene_id, "t": f["t"][i], "clipped": self._outside(ep, t),
+               "has_plan": plan is not None}
         if plan is None:
             out.update(points=[], length_m=0.0, end_left_m=None)
             if driver in NO_PLAN_DRIVERS:

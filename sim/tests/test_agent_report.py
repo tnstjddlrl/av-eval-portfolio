@@ -85,3 +85,18 @@ def test_summary_numbers_are_checked():  # 최종 검토 I3: 요약도 숫자 �
     rep = _report("급제동 -6.1", [{"call_id": "c1", "pointer": "/rows/0/accel", "note": ""}])
     rep["summary"] = "급제동 -6.1 뒤 41m 밖 차"
     assert check_report(rep, [CALL])["summary_warnings"] == ["본문 숫자 41이 근거 값에 없음"]
+
+
+def test_root_pointer_is_not_evidence():  # 사소 항목: 결과 전체를 가리키는 것은 근거가 아니다
+    out = check_report(_report("x", [{"call_id": "c1", "pointer": "", "note": ""}]), [CALL])
+    ev = out["claims"][0]["evidence"][0]
+    assert ev["ok"] is False and "결과 전체" in ev["error"]
+
+
+def test_context_numbers_must_match_exactly():  # 사소 항목: 설계 글 숫자는 정확히 같을 때만, 0·0.1은 제외
+    rep = _report("throttle -0.37 유지, 폭 1, 속도 0, 급제동 -6.1",
+                  [{"call_id": "c1", "pointer": "/rows/0/accel", "note": ""}])
+    out = check_report(rep, [CALL], context="상한 0.42, 1.03m, 0·50·100%")
+    assert out["claims"][0]["number_warnings"] == ["본문 숫자 0.37이 근거 값에 없음", "본문 숫자 1이 근거 값에 없음",
+                                                   "본문 숫자 0이 근거 값에 없음"]
+    assert check_report(rep, [CALL], context="0.37 1")["claims"][0]["number_warnings"] == ["본문 숫자 0이 근거 값에 없음"]

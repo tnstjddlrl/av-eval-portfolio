@@ -134,3 +134,28 @@ def test_tool_exception_text_is_not_exposed(box, monkeypatch):  # 최종 검토:
     out = run_session(FakeClient([resp([tool(*LF, "tu1")]), final()]), box, GROUP, task_text="과제")
     err = out["trace"][0]["output"]["error"]
     assert "OSError" in err and "/Users/" not in err
+
+
+def test_fallback_iterations_are_summed_in_cost(box):  # 사소 항목: 대체 모델로 넘어간 응답은 시도별 사용량을 합친다
+    it = lambda typ, model: NS(type=typ, model=model, input_tokens=1000, output_tokens=0,  # noqa: E731
+                               cache_creation_input_tokens=0, cache_read_input_tokens=0)
+    u = usage(i=1000, o=0)
+    u.iterations = [it("message", "claude-opus-5-5"), it("fallback_message", "some-fallback-model")]
+    out = run_session(FakeClient([resp([NS(type="text", text="{}")], stop="refusal", usage=u)]), box, GROUP, task_text="과제")
+    assert out["usage"]["input_tokens"] == 2000
+    assert out["usage"]["cost_usd_est"] == pytest.approx(0.004 + 0.010)  # 모르는 모델은 보수적 가격(입력 $10)
+
+
+def test_refused_calls_are_marked(box):  # 사소 항목: 한도 초과로 거절한 호출은 실행한 호출과 구분
+    out = run_session(FakeClient([resp([tool(*LF, "tu1"), tool(*TS, "tu2")]), final()]), box, GROUP,
+                      task_text="과제", limits=Limits(max_tool_calls=1))
+    assert [c["refused"] for c in out["trace"]] == [False, True]
+
+
+def test_test_split_request_leaves_no_values_in_trace(tmp_path):  # 사소 항목(테스트 빈틈): 루프 수준 시험용 거절
+    ep = _episode("test-mid-10000", "test", "mid", 10000, "v2", 30, 2, "crash_vehicle")
+    write_gz_json(episode_to_json(replace(ep, failure={"kind": "앞차 추돌", "block": "S"})),
+                  tmp_path / "runs" / "v2" / "test-mid-10000.json.gz")
+    call = ("scene_summary", {"driver": "v2", "scene_id": "test-mid-10000"})
+    out = run_session(FakeClient([resp([tool(*call, "tu1")]), final()]), ToolBox(tmp_path), GROUP, task_text="과제")
+    assert out["trace"][0]["is_error"] is True and set(out["trace"][0]["output"]) == {"call_id", "error"}

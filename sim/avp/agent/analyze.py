@@ -9,6 +9,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,6 +33,8 @@ def load_api_key(repo_root: Path) -> str:
         return key
     path = Path(repo_root) / KEY_FILE
     if path.exists():
+        if path.stat().st_mode & 0o077:  # 다른 사용자가 읽을 수 있음(값은 출력하지 않는다)
+            print(f"경고: {KEY_FILE} 권한이 넓습니다 — chmod 600 {KEY_FILE} 를 권장합니다", file=sys.stderr)
         key = path.read_text("utf-8").strip()
         if key:
             return key
@@ -113,6 +116,16 @@ def analyze_groups(client, data_dir: Path, repo_root: Path, groups: list[Group],
             print(f"{g.id} 중단: {stop} 추정 ${sess['usage']['cost_usd_est']:.2f}")
     print(f"합계 추정 ${spent:.2f} (예산 ${budget_usd:.2f})")
     return written
+
+
+def will_run(data_dir: Path, gid: str, redo: bool = False) -> bool:
+    """analyze가 이 묶음을 실제로 돌릴지(검증된 것은 안 돌림, 중단된 것은 다시, 초안은 --redo일 때만)."""
+    path = analysis_path(data_dir, gid)
+    if not path.exists():
+        return True
+    if _protected(path):
+        return False
+    return redo or json.loads(path.read_text("utf-8")).get("status") == "중단"
 
 
 def _protected(path: Path) -> bool:

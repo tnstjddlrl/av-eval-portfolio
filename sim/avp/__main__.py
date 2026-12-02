@@ -229,11 +229,12 @@ def main(argv: list[str] | None = None) -> int:
             groups = [g for g in groups if g.id in set(args.group)]
         groups = groups[:args.max_groups]
         if args.dry_run:
-            worst = min(len(groups) * limits.session_usd, args.budget_usd)
-            print(f"묶음 {len(groups)}개 · 최대 추정 비용 ${worst:.2f} (묶음당 상한 ${limits.session_usd:.2f}, "
-                  f"예산 ${args.budget_usd:.2f})")
+            todo = [g for g in groups if an.will_run(Path(args.data), g.id, args.redo)]
+            worst = min(len(todo) * limits.session_usd, args.budget_usd)
+            print(f"묶음 {len(groups)}개(실행할 것 {len(todo)}개) · 최대 추정 비용 ${worst:.2f} "
+                  f"(묶음당 상한 ${limits.session_usd:.2f}, 예산 ${args.budget_usd:.2f})")
             for g in groups:
-                done = " (이미 있음)" if an.analysis_path(Path(args.data), g.id).exists() else ""
+                done = "" if g in todo else " (건너뜀: 이미 있음·검증됨)"
                 print(f"  {g.id}  {g.suite:<4} {len(g.scene_ids):>3}장면  {g.kind}{done}")
             return 0
         client = an.make_client(an.REPO)

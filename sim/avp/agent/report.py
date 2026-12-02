@@ -106,6 +106,9 @@ def _resolve(ev: dict, calls: dict) -> dict:
         out["error"] = "호출 기록에 없음"
         return out
     out["tool"] = call["tool"]
+    if ev["pointer"] == "":
+        out["error"] = "위치가 결과 전체를 가리킴 — 값 하나를 가리켜야 함"
+        return out
     if call.get("is_error"):
         out["error"] = "오류였던 호출은 근거가 될 수 없음"
         return out
@@ -127,15 +130,16 @@ def _scene_ids(node) -> set[str]:
     return set()
 
 
-def _warnings(text: str, evidence: list[dict], extra: list[float], scene_nums: set[str]) -> list[str]:
-    backed = [abs(n) for e in evidence if e["ok"] for n in _numbers(e["_raw"]) + _numbers(e["t"])] + extra
+def _warnings(text: str, evidence: list[dict], extra: set[float], scene_nums: set[str]) -> list[str]:
+    """근거 값은 반올림 오차를 허용하고, 과제 문장(설계 글)의 숫자(extra)는 정확히 같을 때만 근거로 본다."""
+    backed = [abs(n) for e in evidence if e["ok"] for n in _numbers(e["_raw"]) + _numbers(e["t"])]
     text = _STRIP.sub(" ", text)
     for num in scene_nums:  # "00134"처럼 장면 번호만 쓴 경우(호출 기록에 있는 장면)
         text = re.sub(rf"(?<![0-9.]){num}(?![0-9])", " ", text)
     warns = []
     for m in _NUM.findall(text):
         x = abs(float(m))
-        if not any(abs(x - b) <= max(0.051, 0.01 * b) for b in backed):
+        if round(x, 6) not in extra and not any(abs(x - b) <= max(0.051, 0.01 * b) for b in backed):
             w = f"본문 숫자 {m.lstrip('-')}이 근거 값에 없음"
             if w not in warns:
                 warns.append(w)
@@ -148,7 +152,8 @@ def check_report(report: dict, trace: list[dict], context: str = "") -> dict:
     context: 모델에게 준 과제 문장(운전자 설계 글 포함). 거기 있는 숫자(설계 상수 등)는 본문 숫자 대조에서 근거로 본다.
     """
     calls = {c["id"]: c for c in trace}
-    extra = [abs(n) for n in _numbers(_STRIP.sub(" ", context))]
+    # 0·0.1은 설계 글 어디에나 있어(0·50·75·100%, 0.1초) 근거로 보지 않는다
+    extra = {round(abs(n), 6) for n in _numbers(_STRIP.sub(" ", context))} - {0.0, 0.1}
     scene_nums = {sid.rsplit("-", 1)[-1] for c in trace for sid in _scene_ids(c.get("output"))
                   if re.fullmatch(r".+-\d{5}", sid)}
     out = copy.deepcopy(report)

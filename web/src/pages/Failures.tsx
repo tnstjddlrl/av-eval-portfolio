@@ -87,7 +87,8 @@ function RealFailures({ sc, labels }: { sc: ScorecardJson; labels: Record<string
 }
 
 export default function Failures() {
-  const state = useData(() => Promise.all([loadIndex(), loadScorecard(), loadAnalysis()]), [])
+  // AI 분석은 선택: 깨졌거나 못 받아도 화면 전체를 오류로 만들지 않는다
+  const state = useData(() => Promise.all([loadIndex(), loadScorecard(), loadAnalysis().catch(() => 'error' as const)]), [])
   return (
     <Status state={state}>
       {([index, sc, analysis]) => {

@@ -194,6 +194,8 @@ export interface TraceCall {
   input: Record<string, unknown>
   output: unknown
   is_error: boolean
+  /** 한도를 넘어 실행하지 않은 호출 */
+  refused?: boolean
 }
 export interface AnalysisGroup {
   id: string

@@ -202,3 +202,15 @@ test('분석 파일이 없어도 실패 분석 화면이 깨지지 않는다', a
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'AI 실패 분석 (본인 검증)' })).toHaveCount(0)
 })
+
+test('분석 파일이 깨져도 실패 분석 화면의 나머지는 보인다', async ({ page }) => {
+  await page.route('**/data/analysis.json', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{깨짐' }))
+  await page.goto('/failures')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.getByText('AI 분석 파일을 불러오지 못했습니다')).toBeVisible()
+})
+
+test('장면 주소의 ?t=로 그 시각에서 재생을 시작한다', async ({ page }) => {
+  await page.goto(`/scenes/${await heroId(page)}?driver=v1&t=1.5`)
+  await expect(page.getByTestId('time')).toHaveAttribute('data-t', '1.500')
+})
