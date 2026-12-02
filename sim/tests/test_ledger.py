@@ -106,3 +106,38 @@ def test_lineage_resolves_shared_fingerprint_to_newest_run(tmp_path):  # 같은 
     second = record_run(conn, origin="recorded", command="b", started_at="t2", finished_at="t2", episode_paths=paths, data_dir=data)
     assert second > first
     assert lineage(conn, data)["groups"]["reference|dev|low"] == [{"run": second, "episodes": 1}]
+
+
+def test_run_is_recorded_only_after_success(tmp_path, monkeypatch):  # Review Focus 5
+    from avp import __main__ as cli
+
+    def boom(*a, **k):
+        raise RuntimeError("MetaDrive 예외")
+
+    monkeypatch.setattr("avp.runner.run_suite", boom)
+    with pytest.raises(RuntimeError):
+        cli.main(["run", "--driver", "v1", "--split", "dev", "--density", "low", "--limit", "1", "--out", str(tmp_path)])
+    assert not (tmp_path / "ledger.sqlite").exists() or list_runs(connect(tmp_path / "ledger.sqlite")) == []
+
+
+def test_run_command_records_a_run(tmp_path, monkeypatch, capsys):
+    from avp import __main__ as cli
+
+    data = _data(tmp_path, [("v1", "dev", "low", 0, "abc1234")])
+    paths = sorted(data.glob("runs/v1/*.json.gz"))
+    monkeypatch.setattr("avp.runner.run_suite", lambda *a, **k: paths)  # 실제 실행 대신 이미 쓴 결과
+    cli.main(["run", "--driver", "v1", "--split", "dev", "--density", "low", "--limit", "1", "--out", str(data)])
+    assert "원장 기록: 실행 #1 (1개 장면)" in capsys.readouterr().out
+    run = list_runs(connect(data / "ledger.sqlite"))[0]
+    assert run["origin"] == "recorded" and "--driver v1" in run["command"] and run["started_at"] <= run["finished_at"]
+
+
+def test_ledger_import_and_runs_commands(tmp_path, capsys):
+    from avp import __main__ as cli
+
+    data = _data(tmp_path, [("v1", "dev", "low", 0, "abc1234"), ("v2", "dev", "low", 0, "abc1234")])
+    cli.main(["ledger", "import", "--data", str(data)])
+    assert "재구성한 실행 2개 (원장 도입 전 결과)" in capsys.readouterr().out
+    cli.main(["ledger", "runs", "--data", str(data)])
+    out = capsys.readouterr().out
+    assert "v1@1.0.0" in out and "재구성" in out and "abc1234" in out

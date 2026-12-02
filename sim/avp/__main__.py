@@ -1,4 +1,4 @@
-"""명령줄: python -m avp {run, summary, publish, clips, release-check, fixture, mapcheck, nrt, real-scenes}"""
+"""명령줄: python -m avp {run, summary, publish, clips, release-check, fixture, mapcheck, nrt, real-scenes, ledger}"""
 from __future__ import annotations
 
 import argparse
@@ -20,6 +20,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--split", required=True, choices=["dev", "test"])
     run.add_argument("--density", default="low,mid,high", help="low,mid,high 중에서, 또는 real(nuScenes 실제 장면)")
     run.add_argument("--real-dir", default="../data/nuscenes", help="실제 장면 목록·DB 폴더 (python -m avp real-scenes)")
+    run.add_argument("--ledger", default=None, help="실행·데이터 원장 파일 (기본 <--out>/ledger.sqlite)")
     run.add_argument("--limit", type=int, default=None, help="(분할, 교통량) 조합마다 앞에서 N개 시드")
     run.add_argument("--workers", type=int, default=6)
     run.add_argument("--confirm-final", action="store_true", help="시험용 세트 실행 확인(버전 확정 때만)")
@@ -58,6 +59,10 @@ def main(argv: list[str] | None = None) -> int:
     nrt.add_argument("--limit", type=int, default=10)
     nrt.add_argument("--workers", type=int, default=4)
 
+    lg = sub.add_parser("ledger", help="실행·데이터 원장: import(결과 파일로 재구성) / runs(실행 기록 표)")
+    lg.add_argument("action", choices=["import", "runs"])
+    lg.add_argument("--data", default="../data")
+
     rs = sub.add_parser("real-scenes", help="실제 장면(nuScenes 변환 DB) 목록 만들기: 정지 장면 제외 → <real-dir>/<분할>/scenes.json")
     rs.add_argument("--split", required=True, choices=["dev", "test"])
     rs.add_argument("--real-dir", default="../data/nuscenes")
@@ -82,8 +87,11 @@ def main(argv: list[str] | None = None) -> int:
                 parse_v1_params(args.v1)
             except ValueError as e:
                 parser.error(str(e))
+        from datetime import datetime, timezone
+
         from avp.runner import run_real_suite, run_suite
 
+        started = datetime.now(timezone.utc).isoformat(timespec="seconds")
         if real:
             paths = run_real_suite(args.driver, args.split, Path(args.real_dir), Path(args.out), workers=args.workers,
                                    limit=args.limit, driver_params=args.v1)
@@ -91,6 +99,17 @@ def main(argv: list[str] | None = None) -> int:
             paths = run_suite(args.driver, args.split, densities, Path(args.out), workers=args.workers,
                               limit=args.limit, driver_params=args.v1)
         print(f"{len(paths)}개 장면 완료 → {Path(args.out) / 'runs' / args.driver}")
+        if paths:  # 끝까지 쓴 결과만, 한 트랜잭션으로 원장에 기록(도중 실패면 여기까지 오지 않음)
+            from avp.ledger import connect, record_run
+
+            conn = connect(Path(args.ledger) if args.ledger else Path(args.out) / "ledger.sqlite")
+            try:
+                rid = record_run(conn, origin="recorded", command="python -m avp " + " ".join(argv if argv is not None else sys.argv[1:]),
+                                 started_at=started, finished_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                 episode_paths=paths, data_dir=Path(args.out))
+            finally:
+                conn.close()
+            print(f"원장 기록: 실행 #{rid} ({len(paths)}개 장면)")
     elif args.cmd == "summary":
         from avp.runner import summarize
 
@@ -157,6 +176,22 @@ def main(argv: list[str] | None = None) -> int:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps(r, ensure_ascii=False, indent=1, sort_keys=True) + "\n", "utf-8")
         print(f"{args.split}: 지도 {r['seeds_checked']}개 중 {len(r['blocked'])}개가 실선으로 막힘 → {dest}")
+    elif args.cmd == "ledger":
+        from avp.ledger import connect, import_existing, list_runs
+
+        conn = connect(Path(args.data) / "ledger.sqlite")
+        try:
+            if args.action == "import":
+                ids = import_existing(conn, Path(args.data))
+                print(f"재구성한 실행 {len(ids)}개 (원장 도입 전 결과)")
+            else:
+                print(f"{'#':>3}  {'날짜':<10}  {'운전자@버전':<26}{'분할':<6}{'장면 세트':<34}{'커밋':<10}출처")
+                for r in list_runs(conn):
+                    origin = "기록" if r["origin"] == "recorded" else "재구성"
+                    print(f"{r['id']:>3}  {r['finished_at'][:10]:<10}  {r['driver'] + '@' + r['driver_version']:<26}"
+                          f"{r['split']:<6}{r['scene_set']:<34}{r['code_commit']:<10}{origin}")
+        finally:
+            conn.close()
     elif args.cmd == "real-scenes":
         from avp.sim.real import build_scene_list, write_scene_list
 
