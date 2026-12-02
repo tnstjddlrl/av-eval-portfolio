@@ -3,7 +3,7 @@
 시뮬레이터(MetaDrive)에서 자율주행 개발 흐름을 끝까지 돌려 보고, 그것을 평가하는 도구를 만든 웹 개발자의 포트폴리오입니다.
 
 - 사이트: https://av-eval-portfolio.vercel.app
-- v1 차선 유지(Pure Pursuit + IDM + 곡선 앞 감속)와 v2 차선 변경·회피(Frenet 후보 궤적 + 비용 선택)를 MetaDrive 합성 장면 600개(개발용 300 / 시험용 300)와 **nuScenes 실제 도로 장면 264개**(개발용 129 / 시험용 135, 기록 재생)에서 평가하고, 결과를 브라우저 3D 재생·버전 비교·성적표·실패 분석·MetaDrive 실제 렌더링 영상으로 보여줍니다. 장면마다 **MCAP 파일**(Foxglove 스키마)을 브라우저에서 만들어 내려받을 수 있습니다.
+- v1 차선 유지(Pure Pursuit + IDM + 곡선 앞 감속)와 v2 차선 변경·회피(Frenet 후보 궤적 + 비용 선택)를 MetaDrive 합성 장면 600개(개발용 300 / 시험용 300)와 **nuScenes 실제 도로 장면 264개**(개발용 129 / 시험용 135, 기록 재생)에서 평가하고, 결과를 브라우저 3D 재생·버전 비교·성적표·실패 분석·MetaDrive 실제 렌더링 영상으로 보여줍니다. 장면마다 **MCAP 파일**(Foxglove 스키마)을 브라우저에서 만들어 내려받을 수 있고, 성적표의 숫자마다 **어느 실행·코드·데이터에서 나왔는지(계보)** 를 펼쳐 볼 수 있습니다(실행·데이터 원장, SQLite).
 
 ## 시험용 세트 결과 (버전을 확정한 뒤 실행, 숫자로만 공개)
 
@@ -51,6 +51,7 @@ uv run python -m avp run --driver v2 --split test --confirm-final ...   # 시험
 uv run python -m avp real-scenes --split dev                            # 정지 장면 제외 목록
 uv run python -m avp run --driver v1 --split dev --density real         # reference / human / v1 / v2
 uv run python -m avp mapcheck --split dev --out ../data                 # 지도 결함 검사
+uv run python -m avp ledger runs                                        # 실행·데이터 원장 (run이 성공하면 자동 기록)
 uv run python -m avp summary --data ../data
 uv run python -m avp clips --data ../data                               # MetaDrive 영상 (창이 열림, macOS 우회 포함)
 uv run python -m avp publish --data ../data --out ../web/public/data

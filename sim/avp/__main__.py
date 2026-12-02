@@ -185,11 +185,11 @@ def main(argv: list[str] | None = None) -> int:
                 ids = import_existing(conn, Path(args.data))
                 print(f"재구성한 실행 {len(ids)}개 (원장 도입 전 결과)")
             else:
-                print(f"{'#':>3}  {'날짜':<10}  {'운전자@버전':<26}{'분할':<6}{'장면 세트':<34}{'커밋':<10}출처")
+                print(f"{'#':>3}  {'날짜':<10}  {'운전자@버전':<32}{'분할':<6}{'장면 세트':<36}{'커밋':<10}출처")
                 for r in list_runs(conn):
                     origin = "기록" if r["origin"] == "recorded" else "재구성"
-                    print(f"{r['id']:>3}  {r['finished_at'][:10]:<10}  {r['driver'] + '@' + r['driver_version']:<26}"
-                          f"{r['split']:<6}{r['scene_set']:<34}{r['code_commit']:<10}{origin}")
+                    print(f"{r['id']:>3}  {r['finished_at'][:10]:<10}  {r['driver'] + '@' + r['driver_version']:<32}"
+                          f"{r['split']:<6}{r['scene_set']:<36}{r['code_commit']:<10}{origin}")
         finally:
             conn.close()
     elif args.cmd == "real-scenes":
