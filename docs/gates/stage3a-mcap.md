@@ -32,7 +32,7 @@ Foxglove 앱은 로그인이 필요해 Claude가 직접 열어 볼 수 없다. �
 1. 사이트의 아무 장면에서 "MCAP 받기"를 누른다.
 2. Foxglove(데스크톱 앱 또는 웹 앱)에서 Open local file로 그 파일을 연다.
 3. 3D 패널을 다음과 같이 설정한다.
-   - Display frame `map`, Follow `ego`
+   - Frame: Display frame `ego`, Follow mode `Heading`(또는 `Position`). 고정 프레임은 루트인 `map`
    - 토픽 `/map`, `/scene`, `/plan` 켜기
 4. Plot 패널에 `/ego_state.speed_kmh`를 넣는다.
 5. Log 패널에서 `/result`를 본다.

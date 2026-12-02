@@ -38,7 +38,8 @@ const hex = (h: string): Color => ({
   a: 1,
 })
 const EGO_COLOR = hex('#1f5fbf')
-// 종류 코드: 0 차량, 1 보행자, 2 자전거, 3 정지 물체 — 사이트 재생 화면(--person, --object)과 같은 색
+// 종류 코드: 0 차량, 1 보행자, 2 자전거, 3 정지 물체. 보행자·물체는 사이트 재생 화면(--person, --object)과 같은 색,
+// 차량은 Foxglove의 흰 차선 위에서 보이도록 회색(사이트의 --vehicle은 거의 흰색)
 const KIND_COLOR: Color[] = [{ r: 0.55, g: 0.55, b: 0.53, a: 1 }, hex('#0b4f4a'), hex('#0b4f4a'), hex('#3f3f3a')]
 const KIND_HEIGHT = [1.5, 1.7, 1.7, 0.8]
 const LINE_COLOR: Record<string, Color> = {
@@ -89,6 +90,7 @@ export function episodeMessages(
 ): McapMessage[] {
   const out: McapMessage[] = []
   const { t: ts, ego, plan } = ep.frames
+  let planShown = false // 계획을 한 번이라도 보냈으면, 계획이 없는 프레임에 빈 계획을 보내 직전 계획을 지운다
   out.push({
     topic: '/map', schema: 'foxglove.SceneUpdate', logTime: 0n,
     data: {
@@ -118,11 +120,15 @@ export function episodeMessages(
       },
     })
     const p = plan[i]
-    if (p && p.length >= 2) {
+    const hasPlan = !!p && p.length >= 2
+    // Foxglove 엔티티는 lifetime 0이면 바뀔 때까지 남는다 → 계획이 끊긴 프레임(마지막 프레임 등)은 빈 계획으로 교체
+    // (재생 화면은 그 프레임에 계획을 그리지 않는다). 계획이 아예 없는 운전자(참고선)는 /plan 자체가 없다.
+    if (hasPlan || planShown) {
       out.push({
         topic: '/plan', schema: 'foxglove.SceneUpdate', logTime,
-        data: { deletions: [], entities: [entity('plan', t, { lines: [lineStrip(p, EGO_COLOR, 0.1)] })] },
+        data: { deletions: [], entities: [entity('plan', t, { lines: hasPlan ? [lineStrip(p!, EGO_COLOR, 0.1)] : [] })] },
       })
+      planShown = true
     }
     out.push({ topic: '/ego_state', schema: 'avp.EgoState', logTime, data: { t, speed_kmh: v * 3.6, steer, throttle } })
   })

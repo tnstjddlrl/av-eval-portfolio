@@ -41,7 +41,15 @@ test('보행자는 보행자 색, 차량은 회색', () => {
 
 test('계획 경로가 없으면 /plan이 없다', () => { // Review Focus 3
   expect(episodeMessages(thinnedEpisode(), smallMap(), INFO).some((m) => m.topic === '/plan')).toBe(false)
-  expect(episodeMessages(planEpisode(), smallMap(), INFO).filter((m) => m.topic === '/plan')).toHaveLength(2)
+})
+
+test('계획이 끊긴 프레임에서는 빈 계획으로 바꾼다(직전 계획이 남지 않게)', () => { // 최종 검토 Important 1
+  const plans = episodeMessages(planEpisode(), smallMap(), INFO).filter((m) => m.topic === '/plan')
+  expect(plans).toHaveLength(3)
+  const last = (plans[2].data.entities as { id: string; lines: unknown[] }[])[0]
+  expect(last.id).toBe('plan')
+  expect(last.lines).toEqual([])
+  expect(plans[2].logTime).toBe(200_000_000n)
 })
 
 test('결과는 마지막 시각의 Log, 실패면 WARNING', () => {

@@ -34,7 +34,7 @@ export const ko = {
   'scene.compareMissing': '이 운전자의 결과가 없습니다',
   'scene.mcap': 'MCAP 받기',
   'scene.mcapBusy': 'MCAP 만드는 중…',
-  'scene.mcapTitle': 'Foxglove 같은 공개 도구에서 열 수 있는 파일(이 운전자의 기록)',
+  'scene.mcapTitle': 'Foxglove 표준 스키마로 쓴 MCAP 파일, 지금 선택한 운전자의 기록',
   'scene.mcapError': 'MCAP 파일을 만들지 못했습니다. 다시 눌러 주세요.',
   'scene.realNote': '주변 차·보행자는 기록대로 움직이며 내 차에 반응하지 않습니다. 경로는 실제 운전자가 달린 길이고, 시간 한도는 기록 길이(약 20초)입니다.',
   'failures.title': '실패 분석',
