@@ -1,0 +1,22 @@
+[project]
+name = "avp-nuscenes-convert"
+version = "0.1.0"
+description = "nuScenes → ScenarioNet(MetaDrive 시나리오) 변환 전용 도구. 평가 러너(sim/avp)와 의존성을 분리한다."
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "metadrive-simulator==0.4.3",
+    "numpy==2.4.6",
+    "nuscenes-devkit==1.2.0",
+    "scenarionet @ git+https://github.com/metadriverse/scenarionet@d4acdb5f5a844744fc85cb2dc3880d7d4a6eb170",
+    "geopandas>=1.0",
+    "scikit-learn",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+# nuscenes-devkit 1.2.0은 numpy<2·Shapely~=2.0.3을, ScenarioNet은 geopandas<1.0을 요구하지만
+# 변환 경로는 numpy 2.4.6·Shapely 2.2·geopandas 1.x에서 동작함을 확인(2026-12-02 사전 시험)
+override-dependencies = ["numpy==2.4.6", "shapely==2.2.0", "matplotlib>=3.6", "geopandas>=1.0"]
