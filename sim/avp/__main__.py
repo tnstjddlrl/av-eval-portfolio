@@ -1,4 +1,4 @@
-"""명령줄: python -m avp {run, summary, publish, clips, release-check, fixture, nrt}"""
+"""명령줄: python -m avp {run, summary, publish, clips, release-check, fixture, mapcheck, nrt, real-scenes}"""
 from __future__ import annotations
 
 import argparse
@@ -53,6 +53,10 @@ def main(argv: list[str] | None = None) -> int:
     nrt.add_argument("--update", action="store_true", help="기준값을 지금 결과로 새로 씀 (의도한 변경일 때만)")
     nrt.add_argument("--limit", type=int, default=10)
     nrt.add_argument("--workers", type=int, default=4)
+
+    rs = sub.add_parser("real-scenes", help="실제 장면(nuScenes 변환 DB) 목록 만들기: 정지 장면 제외 → <real-dir>/<분할>/scenes.json")
+    rs.add_argument("--split", required=True, choices=["dev", "test"])
+    rs.add_argument("--real-dir", default="../data/nuscenes")
 
     args = parser.parse_args(argv)
     if args.cmd == "run":
@@ -140,6 +144,14 @@ def main(argv: list[str] | None = None) -> int:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps(r, ensure_ascii=False, indent=1, sort_keys=True) + "\n", "utf-8")
         print(f"{args.split}: 지도 {r['seeds_checked']}개 중 {len(r['blocked'])}개가 실선으로 막힘 → {dest}")
+    elif args.cmd == "real-scenes":
+        from avp.sim.real import build_scene_list, write_scene_list
+
+        real_dir = Path(args.real_dir)
+        data = build_scene_list(args.split, real_dir / args.split / "db")
+        dest = write_scene_list(real_dir, data)
+        n_in = sum(s["included"] for s in data["scenes"])
+        print(f"{args.split}: 포함 {n_in} · 제외 {len(data['scenes']) - n_in} → {dest}")
     elif args.cmd == "nrt":
         from avp import nrt as nrt_mod
 
