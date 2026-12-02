@@ -5,6 +5,7 @@ import importlib.metadata
 import math
 import multiprocessing
 import subprocess
+import sys
 import time
 from collections import Counter, defaultdict
 from collections.abc import Sequence
@@ -35,7 +36,7 @@ def code_version() -> str:
 
 def run_episode(driver: Driver, env, split: str, density: str, seed: int, *, reset_seed: int | None = None,
                 horizon: int = HORIZON, location: str | None = None,
-                source_scene: str | None = None) -> tuple[Episode, MapGeometry]:
+                source_scene: str | None = None, code_commit: str | None = None) -> tuple[Episode, MapGeometry]:
     """이미 만든 env로 한 장면을 끝까지 돌린다(최대 horizon+1 스텝).
 
     실제 장면: seed = nuScenes 장면 번호, reset_seed = DB 안의 순번, horizon = 기록 길이 − 1(기록이 끝나면 timeout).
@@ -77,10 +78,17 @@ def run_episode(driver: Driver, env, split: str, density: str, seed: int, *, res
     meta = EpisodeMeta(
         scene_id=real_scene_id(split, seed) if real else scene_id(split, density, seed), split=split, density=density,
         seed=seed, driver=driver.name, driver_version=driver.version, dt=DT,
-        metadrive_version=importlib.metadata.version("metadrive-simulator"), code_commit=code_version(),
+        metadrive_version=importlib.metadata.version("metadrive-simulator"), code_commit=code_commit or code_version(),
         location=location, source_scene=source_scene,
     )
     return Episode(meta=meta, frames=tuple(frames), outcome=outcome, metrics=metrics, failure=failure), geometry
+
+
+def _warn_if_code_changed(start: str) -> None:
+    end = code_version()
+    if end != start:
+        print(f"경고: 실행 도중 코드가 바뀌었습니다(시작 {start} → 끝 {end}). 결과에는 시작 커밋을 기록했습니다.",
+              file=sys.stderr)
 
 
 def make_driver(name: str, params: Sequence[str] | None = None) -> Driver:
@@ -100,14 +108,14 @@ def _run_chunk(job: tuple) -> list[str]:
     장면마다 env를 새로 만든다: MetaDrive(Bullet 물리)는 reset 뒤에도 이전 장면의 상태가 조금 남아,
     env를 재사용하면 결과가 앞서 돌린 장면(= 워커 수)에 따라 미세하게 달라진다. 생성 비용은 약 0.1초.
     """
-    driver_name, split, density, seeds, out, params = job
+    driver_name, split, density, seeds, out, params, commit = job
     out_dir = Path(out)
     driver = make_driver(driver_name, params)
     written = []
     for seed in seeds:
         env = make_env(split, density, driver.env_config())
         try:
-            ep, geometry = run_episode(driver, env, split, density, seed)
+            ep, geometry = run_episode(driver, env, split, density, seed, code_commit=commit)
         finally:
             env.close()
         written.append(_write_result(out_dir, driver_name, ep, geometry))
@@ -123,11 +131,13 @@ def run_suite(driver_name: str, split: str, densities: Sequence[str], out_dir: P
         return []
     size = max(1, math.ceil(total / max(1, workers)))
     params = list(driver_params or [])
-    jobs = [(driver_name, split, d, seeds[i:i + size], str(out_dir), params)
+    commit = code_version()  # 실행 전체에 커밋 하나 (도중에 문서를 고치거나 커밋해도 한 실행으로 기록되게)
+    jobs = [(driver_name, split, d, seeds[i:i + size], str(out_dir), params, commit)
             for d, seeds in seeds_by_density.items() for i in range(0, len(seeds), size)]
     ctx = multiprocessing.get_context("spawn")
     with ctx.Pool(min(workers, len(jobs)), maxtasksperchild=1) as pool:
         results = pool.map(_run_chunk, jobs, chunksize=1)
+    _warn_if_code_changed(commit)
     return sorted(Path(p) for chunk in results for p in chunk)
 
 
@@ -142,14 +152,15 @@ def _write_result(out_dir: Path, driver_name: str, ep: Episode, geometry: MapGeo
 
 def _run_real_chunk(job: tuple) -> list[str]:
     """워커 하나가 맡은 실제 장면들. 자체 생성 지도와 같은 이유로 장면마다 env를 새로 만든다."""
-    driver_name, split, entries, db, out, params = job
+    driver_name, split, entries, db, out, params, commit = job
     driver = make_driver(driver_name, params)
     written = []
     for e in entries:
         env = make_real_env(Path(db), driver.env_config(real=True))
         try:
             ep, geometry = run_episode(driver, env, split, "real", e["number"], reset_seed=e["index"],
-                                       horizon=e["steps"] - 1, location=e["location"], source_scene=e["name"])
+                                       horizon=e["steps"] - 1, location=e["location"], source_scene=e["name"],
+                                       code_commit=commit)
         finally:
             env.close()
         written.append(_write_result(Path(out), driver_name, ep, geometry))
@@ -166,10 +177,13 @@ def run_real_suite(driver_name: str, split: str, real_dir: Path, out_dir: Path, 
         return []
     size = max(1, math.ceil(len(entries) / max(1, workers)))
     params = list(driver_params or [])
-    jobs = [(driver_name, split, entries[i:i + size], db, str(out_dir), params) for i in range(0, len(entries), size)]
+    commit = code_version()  # 실행 전체에 커밋 하나
+    jobs = [(driver_name, split, entries[i:i + size], db, str(out_dir), params, commit)
+            for i in range(0, len(entries), size)]
     ctx = multiprocessing.get_context("spawn")
     with ctx.Pool(min(workers, len(jobs)), maxtasksperchild=1) as pool:
         results = pool.map(_run_real_chunk, jobs, chunksize=1)
+    _warn_if_code_changed(commit)
     return [Path(p) for chunk in results for p in chunk]
 
 

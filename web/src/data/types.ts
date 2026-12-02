@@ -130,7 +130,6 @@ export interface RealSummary {
 /** lineage.json — 성적표 그룹별 계보(어느 실행·코드·데이터에서 나온 숫자인지). sim/avp/ledger.py lineage()와 1:1 */
 export interface LineageRun {
   origin: 'recorded' | 'reconstructed'
-  command: string | null
   started_at: string
   finished_at: string
   driver: string

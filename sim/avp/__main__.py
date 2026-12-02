@@ -106,7 +106,8 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 rid = record_run(conn, origin="recorded", command="python -m avp " + " ".join(argv if argv is not None else sys.argv[1:]),
                                  started_at=started, finished_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                                 episode_paths=paths, data_dir=Path(args.out))
+                                 episode_paths=paths, data_dir=Path(args.out),
+                                 real_dir=Path(args.real_dir) if real else None)
             finally:
                 conn.close()
             print(f"원장 기록: 실행 #{rid} ({len(paths)}개 장면)")

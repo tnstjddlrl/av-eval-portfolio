@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import runLedger from '../content/ko/run-ledger.md?raw'
-import { commitLink, datasetLabel, originLabel } from '../data/lineage'
+import { commitLink, datasetLabel, originLabel, runDate } from '../data/lineage'
 import { loadLineage } from '../data/load'
 import { SPLIT_LABEL } from '../data/labels'
 import { useData } from '../data/useData'
@@ -37,7 +37,7 @@ export default function Runs() {
                       return (
                         <tr key={id}>
                           <td>{id}</td>
-                          <td>{r.finished_at.slice(0, 10)}</td>
+                          <td>{runDate(r)}</td>
                           <td>{r.driver} {r.driver_version}</td>
                           <td>{SPLIT_LABEL[ss?.split ?? 'dev'] ?? ss?.split}</td>
                           <td>{ss?.description}</td>

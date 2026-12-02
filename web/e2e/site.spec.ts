@@ -157,3 +157,12 @@ test('실행 기록 화면', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '실행 기록' })).toBeVisible()
   await expect(page.getByText('결과 파일 정보로 재구성(원장 도입 전)').first()).toBeVisible()
 })
+
+test('계보 파일이 없어도 성적표와 실행 기록이 깨지지 않는다', async ({ page }) => { // Review Focus 4
+  await page.route('**/data/lineage.json', (r) => r.fulfill({ status: 404, body: 'not found' }))
+  await page.goto('/scorecard')
+  await page.getByRole('button', { name: /이 숫자의 출처 보기/ }).first().click()
+  await expect(page.getByText('계보 정보 없음(원장 없이 만든 공개 묶음)').first()).toBeVisible()
+  await page.goto('/runs')
+  await expect(page.getByText('계보 정보 없음(원장 없이 만든 공개 묶음)')).toBeVisible()
+})

@@ -35,3 +35,12 @@ export function groupLineage(lin: LineageJson, driver: string, split: string, de
     return [{ run: { ...r, id: run }, episodes, sceneSet: lin.scene_sets[r.scene_set_id], dataset: lin.datasets[r.dataset_id] }]
   })
 }
+
+const KST_DATE = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+/** 실행 날짜(한국 시각). 재구성한 실행은 실제 실행 시각을 모르므로 결과 파일 수정 시각임을 밝힌다 */
+export function runDate(run: Pick<LineageRun, 'origin' | 'finished_at'>): string {
+  const d = new Date(run.finished_at)
+  const day = Number.isNaN(d.getTime()) ? run.finished_at.slice(0, 10) : KST_DATE.format(d)
+  return run.origin === 'reconstructed' ? `${day} (파일 수정 시각)` : day
+}

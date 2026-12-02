@@ -141,3 +141,37 @@ def test_ledger_import_and_runs_commands(tmp_path, capsys):
     cli.main(["ledger", "runs", "--data", str(data)])
     out = capsys.readouterr().out
     assert "v1@1.0.0" in out and "재구성" in out and "abc1234" in out
+
+
+@pytest.mark.metadrive
+def test_suite_stamps_one_commit_for_the_whole_run(tmp_path, monkeypatch):  # 최종 검토 Important 1
+    import avp.runner as runner
+
+    seq = iter(["aaa1111", "bbb2222", "ccc3333", "ddd4444"])
+    monkeypatch.setattr(runner, "code_version", lambda: next(seq))
+    paths = runner.run_suite("v1", "dev", ["low"], tmp_path, workers=1, limit=2)
+    assert {read_gz_json(p)["meta"]["code_commit"] for p in paths} == {"aaa1111"}
+
+
+def test_real_run_dataset_comes_from_real_dir(tmp_path):  # 최종 검토 Important 2
+    import json
+
+    data = _data(tmp_path, [("v2", "dev", "real", 61, "abc1234")])
+    real_dir = tmp_path / "elsewhere"
+    (real_dir / "dev").mkdir(parents=True)
+    (real_dir / "dev/selection.json").write_text('{"rule": "규칙 X"}', "utf-8")
+    (real_dir / "dev/scenes.json").write_text('{"scenes": [1]}', "utf-8")
+    conn = connect(data / "ledger.sqlite")
+    record_run(conn, origin="recorded", command=None, started_at="t", finished_at="t",
+               episode_paths=sorted(data.glob("runs/v2/*.json.gz")), data_dir=data, real_dir=real_dir)
+    ds = conn.execute("SELECT * FROM datasets").fetchone()
+    assert json.loads(ds["detail"])["rule"] == "규칙 X" and not ds["id"].endswith("unknown")
+
+
+def test_lineage_export_has_no_command_line(tmp_path):  # 최종 검토: 로컬 경로·계정명이 공개 묶음에 실리지 않게
+    data = _data(tmp_path, [("v1", "dev", "low", 0, "abc1234")])
+    conn = connect(data / "ledger.sqlite")
+    record_run(conn, origin="recorded", command="python -m avp run --out /Users/someone/data", started_at="t",
+               finished_at="t", episode_paths=sorted(data.glob("runs/v1/*.json.gz")), data_dir=data)
+    lin = lineage(conn, data)
+    assert all("command" not in r for r in lin["runs"].values()) and "/Users/" not in str(lin)

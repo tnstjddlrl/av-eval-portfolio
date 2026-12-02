@@ -64,13 +64,14 @@ def scene_set_for(scene_ids: Sequence[str], suite: str, split: str, description:
     return {"id": f"ss-{digest[:12]}", "suite": suite, "split": split, "n": len(scene_ids), "description": description}
 
 
-def dataset_for(meta: dict, data_dir: Path) -> dict:
+def dataset_for(meta: dict, data_dir: Path, real_dir: Path | None = None) -> dict:
+    """real_dir: 실제 장면 목록 폴더(run --real-dir). 없으면 data_dir/nuscenes (재구성할 때)."""
     if _suite(meta) == "pg":
         version = meta["metadrive_version"]
         return {"id": f"ds-pg-{version}", "kind": "metadrive-pg", "version": version,
                 "detail": {"map_blocks": 3, "seeds": {"dev": "0–99", "test": "10000–10099"}}}
     split = meta["split"]
-    base = Path(data_dir) / "nuscenes" / split
+    base = (Path(real_dir) if real_dir is not None else Path(data_dir) / "nuscenes") / split
     scenes = base / "scenes.json"
     digest = _sha256(scenes) if scenes.exists() else "unknown"
     selection = base / "selection.json"
@@ -94,7 +95,7 @@ def _run_key(meta: dict) -> tuple:
 
 
 def record_run(conn: sqlite3.Connection, *, origin: str, command: str | None, started_at: str, finished_at: str,
-               episode_paths: Sequence[Path], data_dir: Path) -> int:
+               episode_paths: Sequence[Path], data_dir: Path, real_dir: Path | None = None) -> int:
     """실행 하나와 그 결과 파일들을 한 트랜잭션으로 기록하고 실행 id를 돌려준다."""
     data_dir = Path(data_dir)
     episodes = [(Path(p), read_gz_json(p)) for p in episode_paths]
@@ -107,7 +108,7 @@ def record_run(conn: sqlite3.Connection, *, origin: str, command: str | None, st
     first = metas[0]
     suite, split = _suite(first), first["split"]
     ss = scene_set_for([m["scene_id"] for m in metas], suite, split, _description(suite, split, metas))
-    ds = dataset_for(first, data_dir)
+    ds = dataset_for(first, data_dir, real_dir)
     with conn:
         conn.execute("INSERT OR IGNORE INTO scene_sets(id, suite, split, n, description) VALUES (?, ?, ?, ?, ?)",
                      (ss["id"], ss["suite"], ss["split"], ss["n"], ss["description"]))
@@ -188,7 +189,8 @@ def lineage(conn: sqlite3.Connection, data_dir: Path) -> dict:
     runs, scene_sets, datasets = {}, {}, {}
     for rid in used:
         r = dict(conn.execute("SELECT * FROM runs WHERE id = ?", (rid,)).fetchone())
-        runs[str(rid)] = {k: r[k] for k in ("origin", "command", "started_at", "finished_at", "driver", "driver_version",
+        # 명령 원문(command)은 싣지 않는다: 절대 경로에 로컬 계정명이 들어갈 수 있다(원장에는 남음)
+        runs[str(rid)] = {k: r[k] for k in ("origin", "started_at", "finished_at", "driver", "driver_version",
                                             "code_commit", "metadrive_version", "scene_set_id", "dataset_id")}
         s = conn.execute("SELECT * FROM scene_sets WHERE id = ?", (r["scene_set_id"],)).fetchone()
         scene_sets[s["id"]] = {"suite": s["suite"], "split": s["split"], "n": s["n"], "description": s["description"]}

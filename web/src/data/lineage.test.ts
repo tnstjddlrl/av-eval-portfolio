@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest'
-import { commitLink, datasetLabel, groupLineage, originLabel } from './lineage'
+import { commitLink, datasetLabel, groupLineage, originLabel, runDate } from './lineage'
 import type { LineageJson } from './types'
 
 const run = (commit: string) => ({
-  origin: 'reconstructed' as const, command: null, started_at: '2026-12-01T10:00:00+00:00', finished_at: '2026-12-01T11:00:00+00:00',
+  origin: 'reconstructed' as const, started_at: '2026-12-01T10:00:00+00:00', finished_at: '2026-12-01T11:00:00+00:00',
   driver: 'v2', driver_version: '1.0.0', code_commit: commit, metadrive_version: '0.4.3', scene_set_id: 'ss-1', dataset_id: 'ds-pg-0.4.3',
 })
 const LIN: LineageJson = {
@@ -34,4 +34,10 @@ test('출처·데이터 라벨', () => {
   expect(datasetLabel({ kind: 'metadrive-pg', version: '0.4.3', detail: {} })).toBe('MetaDrive 0.4.3 합성 지도')
   expect(datasetLabel({ kind: 'nuscenes', version: 'v1.0-trainval', detail: { rule: 'nuScenes 공식 val 전부(이름순)' } }))
     .toBe('nuScenes v1.0-trainval · nuScenes 공식 val 전부(이름순)')
+})
+
+test('실행 날짜는 한국 시각, 재구성이면 파일 수정 시각이라고 밝힌다', () => { // 최종 검토
+  const base = { ...run('abc1234'), finished_at: '2026-12-01T20:00:00+00:00' }
+  expect(runDate({ ...base, origin: 'reconstructed' })).toBe('2026-12-02 (파일 수정 시각)')
+  expect(runDate({ ...base, origin: 'recorded' })).toBe('2026-12-02')
 })
