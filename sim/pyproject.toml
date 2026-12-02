@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "자율주행 포트폴리오: MetaDrive 평가 러너와 운전자"
 requires-python = ">=3.11,<3.12"
 dependencies = [
+    "anthropic==2.16.0",
     "metadrive-simulator==0.4.3",
     "numpy==2.4.6",
 ]
