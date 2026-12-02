@@ -103,4 +103,11 @@ def write_fixture_dataset(out_dir: Path) -> None:
             (data / "clips" / "clips.json").write_text(json.dumps(
                 [{"driver": "v2", "scene_id": "fixture-test-mid-00002", "reason": "대표 장면", "episode_sha256": sha}],
                 ensure_ascii=False))
+        from avp.ledger import connect, import_existing
+
+        conn = connect(data / "ledger.sqlite")  # 원장 도입 전 결과처럼 재구성 → 묶음에 계보(lineage.json)가 생긴다
+        try:
+            import_existing(conn, data)
+        finally:
+            conn.close()
         build_site_data(data, Path(out_dir), real_mode="full")  # 웹 테스트가 실제 장면 재생 화면도 확인하도록

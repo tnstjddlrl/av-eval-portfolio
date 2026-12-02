@@ -11,6 +11,7 @@ const Scenes = lazy(() => import('./pages/Scenes'))
 const SceneView = lazy(() => import('./pages/SceneView'))
 const About = lazy(() => import('./pages/About'))
 const Failures = lazy(() => import('./pages/Failures'))
+const Runs = lazy(() => import('./pages/Runs'))
 
 const page = (el: React.ReactNode) => <Suspense fallback={<Loading />}>{el}</Suspense>
 
@@ -29,6 +30,7 @@ const router = createBrowserRouter([
       { path: 'scenes/:sceneId', element: page(<SceneView />) },
       { path: 'failures', element: page(<Failures />) },
       { path: 'about', element: page(<About />) },
+      { path: 'runs', element: page(<Runs />) },
       { path: '*', element: <p className="error-state">{t('notFound')}</p> },
         ],
       },

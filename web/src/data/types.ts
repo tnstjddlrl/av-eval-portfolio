@@ -126,3 +126,38 @@ export interface RealSummary {
   /** 개발용 실패 유형 수: 운전자 → 유형 → 수 */
   failure_kinds: Record<string, Record<string, number>>
 }
+
+/** lineage.json — 성적표 그룹별 계보(어느 실행·코드·데이터에서 나온 숫자인지). sim/avp/ledger.py lineage()와 1:1 */
+export interface LineageRun {
+  origin: 'recorded' | 'reconstructed'
+  command: string | null
+  started_at: string
+  finished_at: string
+  driver: string
+  driver_version: string
+  code_commit: string
+  metadrive_version: string
+  scene_set_id: string
+  dataset_id: string
+}
+export interface LineageSceneSet {
+  suite: 'pg' | 'real'
+  split: Split
+  n: number
+  description: string
+}
+export interface LineageDataset {
+  kind: 'metadrive-pg' | 'nuscenes'
+  version: string
+  detail: Record<string, unknown>
+}
+export interface LineageJson {
+  schema: 'avp.lineage/1'
+  /** 키: "<운전자>|<분할>|<교통량>" (low·mid·high·real, 합성 전체 all) */
+  groups: Record<string, { run: number; episodes: number }[]>
+  runs: Record<string, LineageRun>
+  scene_sets: Record<string, LineageSceneSet>
+  datasets: Record<string, LineageDataset>
+  /** 원장에 없는 현재 결과 파일 수 */
+  unrecorded: number
+}

@@ -2,6 +2,7 @@ import aiDisclosure from '../content/ko/ai-disclosure.md?raw'
 import evaluation from '../content/ko/evaluation-method.md?raw'
 import limitations from '../content/ko/limitations.md?raw'
 import mcapFoxglove from '../content/ko/mcap-foxglove.md?raw'
+import runLedger from '../content/ko/run-ledger.md?raw'
 import realScenes from '../content/ko/real-scenes.md?raw'
 import v1 from '../content/ko/v1-lane-keeping.md?raw'
 import v2 from '../content/ko/v2-frenet.md?raw'
@@ -32,6 +33,10 @@ export default function About() {
       <section>
         <h2>MCAP·Foxglove로 보기</h2>
         <Markdown source={mcapFoxglove} />
+      </section>
+      <section>
+        <h2>실행·데이터 원장</h2>
+        <Markdown source={runLedger} />
       </section>
       <section>
         <h2>알려진 한계</h2>

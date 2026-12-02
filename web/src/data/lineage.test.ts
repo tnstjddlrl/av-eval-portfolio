@@ -1,0 +1,37 @@
+import { expect, test } from 'vitest'
+import { commitLink, datasetLabel, groupLineage, originLabel } from './lineage'
+import type { LineageJson } from './types'
+
+const run = (commit: string) => ({
+  origin: 'reconstructed' as const, command: null, started_at: '2026-12-01T10:00:00+00:00', finished_at: '2026-12-01T11:00:00+00:00',
+  driver: 'v2', driver_version: '1.0.0', code_commit: commit, metadrive_version: '0.4.3', scene_set_id: 'ss-1', dataset_id: 'ds-pg-0.4.3',
+})
+const LIN: LineageJson = {
+  schema: 'avp.lineage/1',
+  groups: { 'v2|test|mid': [{ run: 1, episodes: 1 }, { run: 2, episodes: 1 }] },
+  runs: { '1': run('abc1234'), '2': run('def5678') },
+  scene_sets: { 'ss-1': { suite: 'pg', split: 'test', n: 2, description: '시험용 합성 장면 2개 (교통량 중간)' } },
+  datasets: { 'ds-pg-0.4.3': { kind: 'metadrive-pg', version: '0.4.3', detail: {} } },
+  unrecorded: 0,
+}
+
+test('커밋 링크: 16진수·dirty·그 밖', () => { // Review Focus 3
+  expect(commitLink('0f08932').href).toBe('https://github.com/tnstjddlrl/av-eval-portfolio/commit/0f08932')
+  expect(commitLink('0f08932-dirty')).toMatchObject({ href: 'https://github.com/tnstjddlrl/av-eval-portfolio/commit/0f08932', dirty: true, label: '0f08932' })
+  expect(commitLink('fixture').href).toBeNull()
+})
+
+test('그룹 계보는 실행마다 에피소드 수와 함께', () => {
+  const rows = groupLineage(LIN, 'v2', 'test', 'mid')
+  expect(rows.map((r) => [r.run.id, r.episodes])).toEqual([[1, 1], [2, 1]])
+  expect(rows[0].sceneSet?.description).toBe('시험용 합성 장면 2개 (교통량 중간)')
+  expect(groupLineage(LIN, 'v1', 'test', 'mid')).toEqual([])
+})
+
+test('출처·데이터 라벨', () => {
+  expect(originLabel('reconstructed')).toBe('결과 파일 정보로 재구성(원장 도입 전)')
+  expect(originLabel('recorded')).toBe('실행 기록')
+  expect(datasetLabel({ kind: 'metadrive-pg', version: '0.4.3', detail: {} })).toBe('MetaDrive 0.4.3 합성 지도')
+  expect(datasetLabel({ kind: 'nuscenes', version: 'v1.0-trainval', detail: { rule: 'nuScenes 공식 val 전부(이름순)' } }))
+    .toBe('nuScenes v1.0-trainval · nuScenes 공식 val 전부(이름순)')
+})

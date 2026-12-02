@@ -1,10 +1,13 @@
 import { DENSITY_LABEL, DRIVER_ORDER, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD, REAL_TIMEOUT, SPLIT_LABEL } from '../data/labels'
-import { loadIndex, loadScorecard } from '../data/load'
-import type { Interval, RealSummary, ScoreGroup, Split } from '../data/types'
+import { Fragment, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { loadIndex, loadLineage, loadScorecard } from '../data/load'
+import type { Interval, LineageJson, RealSummary, ScoreGroup, Split } from '../data/types'
 import { useData } from '../data/useData'
 import { t } from '../i18n'
 import { NuScenesSourceLine } from '../ui/Attribution'
 import { Status } from '../ui/Status'
+import { LineagePanel } from './LineagePanel'
 
 const iv = (x: Interval | undefined, f: (v: number) => string) =>
   x ? (
@@ -16,12 +19,14 @@ const iv = (x: Interval | undefined, f: (v: number) => string) =>
   )
 const num = (d: number) => (v: number) => v.toFixed(d)
 
-function Table({ groups, labels, outOfRoad = OUTCOME_LABEL.out_of_road, timeout = OUTCOME_LABEL.timeout }: {
+function Table({ groups, labels, lineage, outOfRoad = OUTCOME_LABEL.out_of_road, timeout = OUTCOME_LABEL.timeout }: {
   groups: ScoreGroup[]
   labels: Record<string, string>
+  lineage: LineageJson | null
   outOfRoad?: string
   timeout?: string
 }) {
+  const [open, setOpen] = useState<string | null>(null)
   return (
     <div className="table-wrap">
       <table>
@@ -33,11 +38,20 @@ function Table({ groups, labels, outOfRoad = OUTCOME_LABEL.out_of_road, timeout 
           </tr>
         </thead>
         <tbody>
-          {groups.map((g) => (
-            <tr key={`${g.driver}-${g.density}`} className={g.density === 'all' ? 'total' : ''}>
+          {groups.map((g) => {
+            const key = `${g.driver}|${g.split}|${g.density}`
+            const isOpen = open === key
+            return (
+            <Fragment key={key}>
+            <tr className={g.density === 'all' ? 'total' : ''}>
               <th scope="row">{labels[g.driver] ?? g.driver}</th>
               <td>{DENSITY_LABEL[g.density]}</td>
-              <td>{g.n}</td>
+              <td>
+                <button type="button" className="lineage-toggle" aria-expanded={isOpen}
+                  aria-label={`${g.n} — 이 숫자의 출처 보기`} onClick={() => setOpen(isOpen ? null : key)}>
+                  {g.n}
+                </button>
+              </td>
               <td>{iv(g.rates.crash, (v) => pct(v))}</td>
               <td>{iv(g.rates.out_of_road, (v) => pct(v))}</td>
               <td>{iv(g.rates.arrived, (v) => pct(v))}</td>
@@ -47,7 +61,16 @@ function Table({ groups, labels, outOfRoad = OUTCOME_LABEL.out_of_road, timeout 
               <td>{iv(g.means.p95_abs_jerk, num(1))}</td>
               <td>{iv(g.means.act_ms_mean, num(2))}</td>
             </tr>
-          ))}
+            {isOpen && (
+              <tr className="lineage-row">
+                <td colSpan={11}>
+                  <LineagePanel lineage={lineage} driver={g.driver} split={g.split} density={g.density} />
+                </td>
+              </tr>
+            )}
+            </Fragment>
+            )
+          })}
         </tbody>
       </table>
     </div>
@@ -56,11 +79,12 @@ function Table({ groups, labels, outOfRoad = OUTCOME_LABEL.out_of_road, timeout 
 
 const order = (d: string) => (DRIVER_ORDER.indexOf(d) + 99) % 99
 
-function RealSection({ split, groups, labels, real }: {
+function RealSection({ split, groups, labels, real, lineage }: {
   split: Split
   groups: ScoreGroup[]
   labels: Record<string, string>
   real?: RealSummary
+  lineage: LineageJson | null
 }) {
   if (!groups.length) return null
   const c = real?.splits[split]
@@ -80,7 +104,7 @@ function RealSection({ split, groups, labels, real }: {
           {c.human_not_arrived}개
         </p>
       )}
-      <Table groups={[...groups].sort((a, b) => order(a.driver) - order(b.driver))} labels={labels}
+      <Table groups={[...groups].sort((a, b) => order(a.driver) - order(b.driver))} labels={labels} lineage={lineage}
         outOfRoad={REAL_OUT_OF_ROAD} timeout={REAL_TIMEOUT} />
       <NuScenesSourceLine />
     </section>
@@ -88,16 +112,20 @@ function RealSection({ split, groups, labels, real }: {
 }
 
 export default function Scorecard() {
-  const state = useData(() => Promise.all([loadScorecard(), loadIndex()]), [])
+  // 계보는 없거나 못 받아도 성적표 숫자를 가리지 않는다(계보만 '정보 없음')
+  const state = useData(() => Promise.all([loadScorecard(), loadIndex(), loadLineage().catch(() => null)]), [])
   return (
     <Status state={state}>
-      {([sc, index]) => {
+      {([sc, index, lineage]) => {
         const labels = Object.fromEntries(index.drivers.map((d) => [d.name, d.label]))
         const splits: Split[] = ['test', 'dev']
         return (
           <>
             <h1>{t('scorecard.title')}</h1>
-            <p className="note">{t('scorecard.note')}</p>
+            <p className="note">
+              {t('scorecard.note')} 장면 수(n)를 누르면 그 숫자가 어느 실행·코드·데이터에서 나왔는지 펼쳐집니다 ·{' '}
+              <Link to="/runs">실행 기록 전체 보기</Link>
+            </p>
             {splits.map((s) => {
               const groups = sc.groups.filter((g) => g.split === s && g.density !== 'real')
               const realGroups = sc.groups.filter((g) => g.split === s && g.density === 'real')
@@ -107,8 +135,8 @@ export default function Scorecard() {
                   <h2>
                     {SPLIT_LABEL[s]} 세트{s === 'test' ? ' — 튜닝·학습에 사용 안 함' : ' — 튜닝·실패 분석에 사용'}
                   </h2>
-                  {groups.length > 0 && <Table groups={groups} labels={labels} />}
-                  <RealSection split={s} groups={realGroups} labels={labels} real={sc.real} />
+                  {groups.length > 0 && <Table groups={groups} labels={labels} lineage={lineage} />}
+                  <RealSection split={s} groups={realGroups} labels={labels} real={sc.real} lineage={lineage} />
                 </section>
               )
             })}

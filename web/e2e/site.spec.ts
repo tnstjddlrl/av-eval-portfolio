@@ -143,3 +143,17 @@ test('장면에서 MCAP 받기: 이름과 MCAP 표식', async ({ page }) => {
   const head = (await readFile((await download.path())!)).subarray(0, 8)
   expect([...head]).toEqual([0x89, 0x4d, 0x43, 0x41, 0x50, 0x30, 0x0d, 0x0a])
 })
+
+test('성적표 숫자에서 출처 펼치기', async ({ page }) => {
+  await page.goto('/scorecard')
+  const btn = page.getByRole('button', { name: /이 숫자의 출처 보기/ }).first()
+  await btn.click()
+  await expect(btn).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByText(/실행 #\d+ · \d+개 장면/).first()).toBeVisible()
+})
+
+test('실행 기록 화면', async ({ page }) => {
+  await page.goto('/runs')
+  await expect(page.getByRole('heading', { name: '실행 기록' })).toBeVisible()
+  await expect(page.getByText('결과 파일 정보로 재구성(원장 도입 전)').first()).toBeVisible()
+})

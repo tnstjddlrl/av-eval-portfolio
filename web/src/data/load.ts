@@ -1,4 +1,4 @@
-import type { EpisodeJson, IndexJson, MapJson, ScorecardJson } from './types'
+import type { EpisodeJson, IndexJson, LineageJson, MapJson, ScorecardJson } from './types'
 
 export type LoadErrorKind = 'not_found' | 'corrupt' | 'network'
 
@@ -81,5 +81,14 @@ export const loadIndex = () => fetchJson<IndexJson>(`${dataBase()}/index.json`)
 export const loadScorecard = () => fetchJson<ScorecardJson>(`${dataBase()}/scorecard.json`)
 export const loadEpisode = (driver: string, sceneId: string) =>
   fetchGzJson<EpisodeJson>(`${dataBase()}/episodes/${encodeURIComponent(driver)}/${encodeURIComponent(sceneId)}.json.gz`)
+/** 계보는 없어도 된다(원장 없이 만든 묶음): 404면 null, 그 밖의 오류는 그대로 */
+export async function loadLineage(): Promise<LineageJson | null> {
+  try {
+    return await fetchJson<LineageJson>(`${dataBase()}/lineage.json`)
+  } catch (e) {
+    if (e instanceof DataLoadError && e.kind === 'not_found') return null
+    throw e
+  }
+}
 export const loadMap = (sceneId: string) =>
   fetchGzJson<MapJson>(`${dataBase()}/maps/${encodeURIComponent(sceneId)}.json.gz`)
