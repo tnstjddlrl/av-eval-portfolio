@@ -1,0 +1,69 @@
+"""실행·데이터 원장(SQLite): 기록, 결과 파일로 재구성, 계보 (결정 기록 0010)."""
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from avp.fixtures import _episode
+from avp.frames import episode_to_json, read_gz_json, write_gz_json
+from avp.ledger import connect, dataset_for, import_existing, list_runs, record_run
+
+
+def _write(data: Path, driver: str, split: str, density: str, seed: int, commit: str) -> Path:
+    real = density == "real"
+    sid = f"{split}-real-{seed:05d}" if real else f"{split}-{density}-{seed:05d}"
+    ep = _episode(sid, split, density, seed, "v2" if driver == "human" else driver, 20, 1, "arrived", real=real)
+    meta = replace(ep.meta, driver=driver, code_commit=commit,
+                   driver_version="nuscenes-log" if driver == "human" else ep.meta.driver_version)
+    if driver == "v2":
+        meta = replace(meta, driver_version="1.0.0")
+    path = data / "runs" / driver / f"{sid}.json.gz"
+    write_gz_json(episode_to_json(replace(ep, meta=meta)), path)
+    return path
+
+
+def _data(tmp_path: Path, rows) -> Path:
+    """rows: (운전자, 분할, 교통량 또는 'real', 시드, 커밋) — 합성 결과 파일을 tmp_path/data/runs에 쓴다."""
+    data = tmp_path / "data"
+    for driver, split, density, seed, commit in rows:
+        _write(data, driver, split, density, seed, commit)
+    return data
+
+
+def test_schema_and_recorded_run(tmp_path):
+    data = _data(tmp_path, [("v2", "test", "mid", 10000, "abc1234"), ("v2", "test", "mid", 10001, "abc1234")])
+    conn = connect(data / "ledger.sqlite")
+    rid = record_run(conn, origin="recorded", command="run --driver v2 --split test",
+                     started_at="2026-12-02T00:00:00+00:00", finished_at="2026-12-02T00:01:00+00:00",
+                     episode_paths=sorted(data.glob("runs/v2/*.json.gz")), data_dir=data)
+    run = list_runs(conn)[0]
+    assert (run["id"], run["origin"], run["driver_version"], run["code_commit"], run["episodes"]) == \
+        (rid, "recorded", "1.0.0", "abc1234", 2)
+    assert run["scene_set"] == "시험용 합성 장면 2개 (교통량 중간)"
+    assert conn.execute("select value from meta where key='schema_version'").fetchone()[0] == "1"
+
+
+def test_mixed_files_are_not_one_run(tmp_path):
+    data = _data(tmp_path, [("v2", "test", "mid", 10000, "abc1234"), ("v2", "test", "mid", 10001, "def5678")])
+    with pytest.raises(ValueError, match="같아야 합니다"):
+        record_run(connect(data / "ledger.sqlite"), origin="recorded", command=None, started_at="t", finished_at="t",
+                   episode_paths=sorted(data.glob("runs/v2/*.json.gz")), data_dir=data)
+
+
+def test_import_is_idempotent(tmp_path):  # Review Focus 2
+    data = _data(tmp_path, [("v1", "dev", "low", 0, "abc1234"), ("v2", "dev", "low", 0, "abc1234"),
+                            ("v2", "dev", "low", 1, "def5678")])
+    conn = connect(data / "ledger.sqlite")
+    assert len(import_existing(conn, data)) == 3  # (v1, abc) · (v2, abc) · (v2, def)
+    assert import_existing(conn, data) == []
+    assert {r["origin"] for r in list_runs(conn)} == {"reconstructed"}
+
+
+def test_real_dataset_records_selection_and_list_hash(tmp_path):
+    data = _data(tmp_path, [("v2", "test", "real", 103, "abc1234")])
+    (data / "nuscenes/test").mkdir(parents=True)
+    (data / "nuscenes/test/selection.json").write_text('{"rule": "nuScenes 공식 val 전부(이름순)"}', "utf-8")
+    (data / "nuscenes/test/scenes.json").write_text('{"scenes": []}', "utf-8")
+    ds = dataset_for(read_gz_json(next(data.glob("runs/v2/*.json.gz")))["meta"], data)
+    assert ds["kind"] == "nuscenes" and ds["detail"]["rule"] == "nuScenes 공식 val 전부(이름순)"
+    assert ds["id"].startswith("ds-nuscenes-test-") and len(ds["detail"]["scenes_json_sha256"]) == 64
