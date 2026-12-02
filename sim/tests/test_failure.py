@@ -70,3 +70,40 @@ def test_offroad_on_or_right_before_a_blocked_segment_is_a_map_defect():
                             blocked=blocked)["kind"] == "직선에서 실선 침범·이탈"
     assert classify_failure("crash_vehicle", ego(), [agent(4.0, 0.0)], "3R0_1_", 0.0, end_segment=("3R0_0_", "3R0_1_"),
                             blocked=blocked)["kind"] == "앞차 추돌"
+
+
+# --- 실제 장면(nuScenes 기록 재생) ---
+EGO = Ego(x=0, y=0, heading=0, speed=0.0, steer=0, throttle=0)
+
+
+def test_real_rear_end_is_marked_as_log_replay_artifact():  # Review Focus 3
+    f = classify_failure("crash_vehicle", EGO, [Agent(1, -4.5, 0, 0, 4.5, 1.9, 6)], None, 0.0, real=True)
+    assert f == {"kind": "뒤차 추돌(기록 재생 차량은 반응하지 않음)", "block": None}
+
+
+def test_crash_partner_matches_outcome_kind():  # Review Focus 4
+    ped = Agent(1, 1.5, 0, 0, 0.7, 0.7, 1, kind="pedestrian")
+    car = Agent(2, 4.0, 0, 0, 4.5, 1.9, 5)
+    assert classify_failure("crash_vehicle", EGO, [ped, car], None, 0.0, real=True)["kind"] == "앞차 추돌"
+    assert classify_failure("crash_object", EGO, [ped, car], None, 0.0, real=True)["kind"] == "보행자 충돌"
+
+
+def test_real_object_kinds():
+    cyc = Agent(1, 2.0, 0, 0, 1.8, 0.7, 4, kind="cyclist")
+    cone = Agent(2, 2.0, 0, 0, 0.8, 0.8, 0, kind="object")
+    assert classify_failure("crash_object", EGO, [cyc], None, 0.0, real=True)["kind"] == "자전거 충돌"
+    assert classify_failure("crash_object", EGO, [cone], None, 0.0, real=True)["kind"] == "정지 물체(콘·차단봉 등) 충돌"
+    assert classify_failure("crash_object", EGO, [], None, 0.0, real=True)["kind"] == "물체 충돌"
+
+
+def test_real_out_of_road_and_timeouts():
+    assert classify_failure("out_of_road", EGO, [], None, 0.0, real=True)["kind"] == "기록 경로에서 4m 넘게 벗어남"
+    assert classify_failure("timeout", EGO, [], None, 0.0, real=True)["kind"] == "기록이 끝날 때까지 도착 못 함(멈춤)"
+    moving = Ego(x=0, y=0, heading=0, speed=3.0, steer=0, throttle=0)
+    assert "진행 느림" in classify_failure("timeout", moving, [], None, 0.0, real=True)["kind"]
+
+
+def test_generated_map_crash_ignores_non_vehicle_neighbours():
+    ped = Agent(1, 1.0, 0, 0, 0.7, 0.7, 1, kind="pedestrian")
+    car = Agent(2, -4.5, 0, 0, 4.5, 1.9, 6)
+    assert classify_failure("crash_vehicle", EGO, [ped, car], "1S0_0_", 0.0)["kind"] == "후방 추돌"

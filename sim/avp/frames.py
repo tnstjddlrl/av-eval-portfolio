@@ -16,6 +16,10 @@ Outcome = Literal["arrived", "crash_vehicle", "crash_object", "out_of_road", "ti
 SCHEMA_EPISODE = "avp.episode/1"
 SCHEMA_MAP = "avp.map/1"
 MAX_PLAN_POINTS = 20
+AgentKind = Literal["vehicle", "pedestrian", "cyclist", "object"]
+# 에피소드 JSON의 주변 물체 행: 차량은 7개 값(1단계 형식 그대로), 그 밖은 8번째에 종류 코드
+KIND_CODE: dict[str, int] = {"vehicle": 0, "pedestrian": 1, "cyclist": 2, "object": 3}
+_OPTIONAL_META = ("location", "source_scene")  # 실제 장면에만 있는 meta 항목 (None이면 JSON에 쓰지 않음)
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,7 @@ class Agent:
     length: float
     width: float
     speed: float
+    kind: AgentKind = "vehicle"  # 실제 장면에는 보행자·자전거·정지 물체(콘·차단봉)도 있다
 
 
 @dataclass(frozen=True)
@@ -62,13 +67,15 @@ class MapGeometry:
 class EpisodeMeta:
     scene_id: str
     split: Literal["dev", "test"]
-    density: Literal["low", "mid", "high"]
+    density: Literal["low", "mid", "high", "real"]  # real = nuScenes 실제 장면 묶음 (seed = nuScenes 장면 번호)
     seed: int
     driver: str
     driver_version: str
     dt: float
     metadrive_version: str
     code_commit: str
+    location: str | None = None  # 실제 장면: nuScenes 지도 이름 (boston-seaport 등)
+    source_scene: str | None = None  # 실제 장면: nuScenes 장면 이름 (scene-0103 등)
 
 
 @dataclass(frozen=True)
@@ -102,7 +109,7 @@ def episode_to_json(ep: Episode) -> dict:
     fr = ep.frames
     return {
         "schema": SCHEMA_EPISODE,
-        "meta": asdict(ep.meta),
+        "meta": {k: v for k, v in asdict(ep.meta).items() if v is not None or k not in _OPTIONAL_META},
         "outcome": ep.outcome,
         "metrics": {k: float(v) for k, v in ep.metrics.items()},
         "failure": ep.failure,
@@ -115,6 +122,7 @@ def episode_to_json(ep: Episode) -> dict:
             ],
             "others": [
                 [[a.id, _r(a.x, 2), _r(a.y, 2), _r(a.heading, 3), _r(a.length, 2), _r(a.width, 2), _r(a.speed, 2)]
+                 + ([] if a.kind == "vehicle" else [KIND_CODE[a.kind]])
                  for a in f.others]
                 for f in fr
             ],

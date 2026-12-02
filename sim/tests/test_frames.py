@@ -68,3 +68,30 @@ def test_none_plan_and_empty_others_serialize():
 def test_long_dense_episode_fits_1mb_budget(tmp_path):
     ep = make_episode(n_frames=1000, n_others=40, plan_points=20, smooth=True)  # 100초, 주변 차 40대
     assert write_gz_json(episode_to_json(ep), tmp_path / "big.json.gz") <= 1_000_000
+
+
+def _one_frame_episode(others=()) -> Episode:
+    ep = make_episode(n_frames=1, n_others=0)
+    f = ep.frames[0]
+    return Episode(meta=ep.meta, frames=(Frame(t=f.t, ego=f.ego, others=tuple(others), plan=None),),
+                   outcome=ep.outcome, metrics=ep.metrics)
+
+
+def test_vehicle_row_is_unchanged_and_others_carry_kind():
+    ep = _one_frame_episode(others=(Agent(0, 1, 2, 0, 4.5, 1.9, 3), Agent(1, 5, 2, 0, 0.7, 0.7, 1.2, kind="pedestrian")))
+    rows = episode_to_json(ep)["frames"]["others"][0]
+    assert len(rows[0]) == 7 and rows[1][7] == 1
+
+
+def test_optional_meta_is_omitted_when_none():
+    meta = episode_to_json(_one_frame_episode())["meta"]
+    assert "location" not in meta and "source_scene" not in meta
+
+
+def test_real_meta_is_written():
+    ep = _one_frame_episode()
+    from dataclasses import replace
+    real = Episode(meta=replace(ep.meta, density="real", location="boston-seaport", source_scene="scene-0103"),
+                   frames=ep.frames, outcome=ep.outcome, metrics=ep.metrics)
+    meta = episode_to_json(real)["meta"]
+    assert meta["location"] == "boston-seaport" and meta["source_scene"] == "scene-0103" and meta["density"] == "real"
