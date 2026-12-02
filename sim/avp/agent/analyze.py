@@ -79,7 +79,7 @@ def analyze_groups(client, data_dir: Path, repo_root: Path, groups: list[Group],
         task = task_message(g, n_dev, driver_doc(repo_root, g.driver), limits.max_tool_calls)
         sess = run_session(client, box, g, task_text=task, limits=limits)
         spent += sess["usage"]["cost_usd_est"]
-        report = check_report(sess["report"], sess["trace"]) if sess["report"] is not None else None
+        report = check_report(sess["report"], sess["trace"], context=task) if sess["report"] is not None else None
         a = {"schema": SCHEMA, "id": g.id, "driver": g.driver, "driver_version": g.driver_version, "suite": g.suite,
              "split": "dev", "kind": g.kind, "n_scenes": len(g.scene_ids), "scene_ids": list(g.scene_ids),
              "status": "초안" if report is not None else "중단", "stop": sess["stop"], "model": sess["model"],

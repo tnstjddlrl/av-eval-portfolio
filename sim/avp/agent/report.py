@@ -114,10 +114,22 @@ def _resolve(ev: dict, calls: dict) -> dict:
     return out
 
 
-def _warnings(text: str, evidence: list[dict]) -> list[str]:
-    backed = [abs(n) for e in evidence if e["ok"] for n in _numbers(e["_raw"]) + _numbers(e["t"])]
+def _scene_ids(node) -> set[str]:
+    if isinstance(node, dict):
+        own = {node["scene_id"]} if isinstance(node.get("scene_id"), str) else set()
+        return own.union(*(_scene_ids(v) for v in node.values()))
+    if isinstance(node, list):
+        return set().union(*(_scene_ids(v) for v in node))
+    return set()
+
+
+def _warnings(text: str, evidence: list[dict], extra: list[float], scene_nums: set[str]) -> list[str]:
+    backed = [abs(n) for e in evidence if e["ok"] for n in _numbers(e["_raw"]) + _numbers(e["t"])] + extra
+    text = _STRIP.sub(" ", text)
+    for num in scene_nums:  # "00134"처럼 장면 번호만 쓴 경우(호출 기록에 있는 장면)
+        text = re.sub(rf"(?<![0-9.]){num}(?![0-9])", " ", text)
     warns = []
-    for m in _NUM.findall(_STRIP.sub(" ", text)):
+    for m in _NUM.findall(text):
         x = abs(float(m))
         if not any(abs(x - b) <= max(0.051, 0.01 * b) for b in backed):
             w = f"본문 숫자 {m.lstrip('-')}이 근거 값에 없음"
@@ -126,15 +138,21 @@ def _warnings(text: str, evidence: list[dict]) -> list[str]:
     return warns
 
 
-def check_report(report: dict, trace: list[dict]) -> dict:
-    """보고서 사본에 근거 확인 결과를 붙여 돌려준다."""
+def check_report(report: dict, trace: list[dict], context: str = "") -> dict:
+    """보고서 사본에 근거 확인 결과를 붙여 돌려준다.
+
+    context: 모델에게 준 과제 문장(운전자 설계 글 포함). 거기 있는 숫자(설계 상수 등)는 본문 숫자 대조에서 근거로 본다.
+    """
     calls = {c["id"]: c for c in trace}
+    extra = [abs(n) for n in _numbers(_STRIP.sub(" ", context))]
+    scene_nums = {sid.rsplit("-", 1)[-1] for c in trace for sid in _scene_ids(c.get("output"))
+                  if re.fullmatch(r".+-\d{5}", sid)}
     out = copy.deepcopy(report)
     unsupported = warned = 0
     for claim in out["claims"]:
         evs = [_resolve(ev, calls) for ev in claim.get("evidence", [])]
         claim["supported"] = any(e["ok"] for e in evs)
-        claim["number_warnings"] = _warnings(claim["text"], evs)
+        claim["number_warnings"] = _warnings(claim["text"], evs, extra, scene_nums)
         for e in evs:
             e.pop("_raw", None)
         claim["evidence"] = evs

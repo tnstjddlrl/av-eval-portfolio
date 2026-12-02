@@ -55,3 +55,15 @@ def test_pointer_escapes():
     doc = {"a/b": {"c~d": 3, "scene_id": "s", "t": 0.5}}
     value, ctx = resolve_pointer(doc, "/a~1b/c~0d")
     assert value == 3 and ctx == {"scene_id": "s", "t": 0.5, "driver": None}
+
+
+def test_scene_number_abbreviation_is_not_a_number_claim():  # 첫 실제 실행: "00134"처럼 장면 번호만 쓴 경우
+    out = check_report(_report("00001에서 급제동 -6.1", [{"call_id": "c1", "pointer": "/rows/0/accel", "note": ""}]),
+                       [CALL])
+    assert out["claims"][0]["number_warnings"] == []
+
+
+def test_numbers_from_given_context_are_backed():  # 과제 문장(운전자 설계 글)에 있는 상수는 근거로 본다
+    rep = _report("앞뒤 5.5m 검사, 급제동 -6.1", [{"call_id": "c1", "pointer": "/rows/0/accel", "note": ""}])
+    assert check_report(rep, [CALL])["claims"][0]["number_warnings"] == ["본문 숫자 5.5이 근거 값에 없음"]
+    assert check_report(rep, [CALL], context="앞뒤 5.5m 안")["claims"][0]["number_warnings"] == []
