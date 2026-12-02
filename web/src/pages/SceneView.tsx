@@ -8,13 +8,20 @@ import { dataBase, DataLoadError, loadEpisode, loadIndex, loadMap } from '../dat
 import type { EpisodeJson, SceneResult } from '../data/types'
 import { useData } from '../data/useData'
 import { t } from '../i18n'
+import { McapButton } from '../mcap/McapButton'
 import { Player } from '../player/Player'
 import { NuScenesAttribution } from '../ui/Attribution'
 import { Status } from '../ui/Status'
 
-function ResultLine({ label, r, real }: { label: string; r: SceneResult; real: boolean }) {
-  const outcome = !real ? OUTCOME_LABEL[r.outcome] : r.outcome === 'out_of_road' ? REAL_OUT_OF_ROAD
+const outcomeLabel = (r: SceneResult, real: boolean) =>
+  !real ? OUTCOME_LABEL[r.outcome] : r.outcome === 'out_of_road' ? REAL_OUT_OF_ROAD
     : r.outcome === 'timeout' ? REAL_TIMEOUT : OUTCOME_LABEL[r.outcome]
+
+/** 결과 줄과 MCAP 결과 메시지에 같은 문구: 결과 라벨 + 실패 유형 */
+const outcomeText = (r: SceneResult, real: boolean) => `${outcomeLabel(r, real)}${r.failure ? ` · ${r.failure.kind}` : ''}`
+
+function ResultLine({ label, r, real }: { label: string; r: SceneResult; real: boolean }) {
+  const outcome = outcomeLabel(r, real)
   const where = r.failure?.block ? ` · ${BLOCK_LABEL[r.failure.block] ?? r.failure.block}` : ''
   return (
     <p className={`result ${isFailure(r.outcome) ? 'bad' : 'ok'}`}>
@@ -122,6 +129,15 @@ export default function SceneView() {
                   ))}
                 </select>
               </label>
+              <span className="sep" />
+              <McapButton
+                onBuild={async () => {
+                  const { downloadEpisodeMcap } = await import('../mcap/download')
+                  await downloadEpisodeMcap(ep, map, {
+                    sceneId, driver, driverLabel: labels[driver] ?? driver, outcomeText: outcomeText(scene.results[driver], real),
+                  })
+                }}
+              />
               {clip && (
                 <>
                   <span className="sep" />

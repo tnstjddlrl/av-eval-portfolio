@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 
 // 장면 id는 하드코딩하지 않고 index.json에서 읽는다 (배포본에서도 같은 테스트를 쓰기 위해)
@@ -133,4 +134,12 @@ test('합성 장면 화면에는 그 장면 결과가 있는 운전자만', asyn
   await expect(page.getByRole('button', { name: /v1 차선 유지/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /실제 운전자/ })).toHaveCount(0)
   await expect(page.locator('.compare-select option', { hasText: '실제 운전자' })).toHaveCount(0)
+})
+
+test('장면에서 MCAP 받기: 이름과 MCAP 표식', async ({ page }) => {
+  await page.goto(`/scenes/${await heroId(page)}?driver=v1`)
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'MCAP 받기' }).click()])
+  expect(download.suggestedFilename()).toMatch(/-v1\.mcap$/)
+  const head = (await readFile((await download.path())!)).subarray(0, 8)
+  expect([...head]).toEqual([0x89, 0x4d, 0x43, 0x41, 0x50, 0x30, 0x0d, 0x0a])
 })
