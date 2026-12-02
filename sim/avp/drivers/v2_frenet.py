@@ -7,8 +7,8 @@ import numpy as np
 
 from avp.control import accel_to_throttle, curve_speed_limit, project_to_path, pure_pursuit, rear_axle, steer_to_action
 from avp.frenet import Weights, generate, predict_xy, select, to_xy, touches_lines
-from avp.sim.extract import STEER_SIGN, lane_options, max_steer_rad, others_state, reference_path
-from avp.sim.mapcheck import physical_solid_points
+from avp.sim.extract import (STEER_SIGN, current_lane_no, lane_options, max_steer_rad, others_state,
+                             planning_solid_points, reference_path)
 
 
 def path_length(path: np.ndarray) -> float:
@@ -52,7 +52,7 @@ class V2Frenet:
         self.wheelbase = float(a.FRONT_WHEELBASE + a.REAR_WHEELBASE)
         # 실선 점(0.5m 간격, 물리 엔진의 실선 충돌 상자). MetaDrive는 차체가 실선에 닿으면 장면을 끝낸다.
         # 램프 근처처럼 실선이 차선을 가로지르는 곳이 있어, 그 선을 밟는 후보를 미리 버린다(결정 기록 0006).
-        self.solid_pts = physical_solid_points(env)
+        self.solid_pts = planning_solid_points(env)  # 실제 장면은 빈 배열(종료 규칙이 4m 경로 이탈, 결정 기록 0008)
         self.clearance = float(a.top_down_width) / 2.0 + 0.1
         self.commit: int | None = None  # 진행 중인 차선 변경의 목표 차선 번호
 
@@ -74,7 +74,7 @@ class V2Frenet:
         opts = lane_options(env, path)
         offsets = [d for d, _ in opts]
         lane_d = {k: d for d, k in opts}
-        cur = env.agent.lane.index[2]
+        cur = current_lane_no(env)
         if self.commit is not None and (self.commit == cur or self.commit not in lane_d):
             self.commit = None  # 목표 차선에 들어섰거나(완료) 도로 조각이 바뀌어 목표가 사라짐
         # 비용의 '차선 변경' 기준: 변경 중이면 목표 차선 → 도중에 원래 차선으로 되돌아가지 않게(히스테리시스)

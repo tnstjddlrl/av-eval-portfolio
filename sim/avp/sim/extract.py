@@ -11,6 +11,23 @@ from avp.frames import Agent, Ego, Frame, Line, MapGeometry, Outcome
 # 측정(2026-12-01, MetaDrive 0.4.3): 조향 행동 +0.5를 30스텝 → heading 증가(왼쪽/반시계)
 STEER_SIGN = 1
 
+# 실제 장면(nuScenes → ScenarioEnv) 연결 — 결정 기록 0008.
+# 경로는 기록 속 실제 운전자가 달린 길(navigation.reference_trajectory)이고, 운전자는 속도·차간·회피만 정한다.
+REAL_HALF_WIDTH = 1.75  # 기록 경로 좌우로 이 안의 물체를 "같은 차로"로 본다 (env.agent.lane은 폭 2m 가상 차선이라 쓰지 않음)
+REAL_MAP_MARGIN_M = 80.0  # 지도 선은 기록 경로에서 이 거리 안에 걸친 것만 싣는다 (용량)
+REAL_KIND = {"VEHICLE": "vehicle", "PEDESTRIAN": "pedestrian", "CYCLIST": "cyclist", "TRAFFIC_CONE": "object",
+             "TRAFFIC_BARRIER": "object", "TRAFFIC_OBJECT": "object"}
+
+
+def is_real(env) -> bool:
+    """실제 장면(ScenarioEnv)이면 True. 내비게이션이 기록 경로를 따라가는 TrajectoryNavigation이다."""
+    return hasattr(env.agent.navigation, "reference_trajectory")
+
+
+def agent_kind(obj) -> str:
+    """주변 물체 종류. 자체 생성 지도의 주변 물체는 모두 차량이다."""
+    return REAL_KIND.get(str(getattr(obj, "metadrive_type", "")), "vehicle")
+
 
 def max_steer_rad(env) -> float:
     return float(np.deg2rad(env.agent.max_steering))
@@ -32,8 +49,41 @@ def _sample_s(length: float, step: float = 1.0) -> np.ndarray:
     return np.append(s, length)
 
 
+def _real_line_kind(feature_type) -> str | None:
+    t = str(feature_type).upper()
+    if t.startswith("ROAD_LINE_SOLID"):
+        return "solid"
+    if t.startswith("ROAD_LINE_BROKEN"):
+        return "broken"
+    if t.startswith("ROAD_EDGE"):
+        return "edge"
+    return None
+
+
+def _extract_real_map(env) -> MapGeometry:
+    """실제 장면 지도: nuScenes 선(실선·점선·도로 가장자리) 중 기록 경로 근처에 걸친 것만."""
+    tr = env.agent.navigation.reference_trajectory
+    route = np.array([tr.position(s, 0.0) for s in np.append(np.arange(0.0, tr.length, 5.0), tr.length)], dtype=float)
+    lo, hi = route.min(axis=0) - REAL_MAP_MARGIN_M, route.max(axis=0) + REAL_MAP_MARGIN_M
+    lines: list[Line] = []
+    for f in env.engine.data_manager.current_scenario["map_features"].values():
+        kind = _real_line_kind(f.get("type"))
+        if kind is None or "polyline" not in f:
+            continue
+        pts = np.asarray(f["polyline"], dtype=float)[:, :2]
+        if len(pts) < 2 or not np.any(np.all((pts >= lo) & (pts <= hi), axis=1)):
+            continue
+        d2 = ((pts[:, None, :] - route[None, :, :]) ** 2).sum(axis=-1)
+        if d2.min() > REAL_MAP_MARGIN_M ** 2:
+            continue
+        lines.append(Line(kind=kind, pts=tuple((float(x), float(y)) for x, y in pts)))
+    return MapGeometry(lines=tuple(lines))
+
+
 def extract_map(env) -> MapGeometry:
-    """모든 차선의 양쪽 경계선을 1m 간격으로 샘플. 이웃 차선과 겹치는 경계는 한 번만."""
+    """모든 차선의 양쪽 경계선을 1m 간격으로 샘플. 이웃 차선과 겹치는 경계는 한 번만. 실제 장면은 nuScenes 선."""
+    if is_real(env):
+        return _extract_real_map(env)
     lines: list[Line] = []
     seen: set[tuple] = set()
     for lane in env.current_map.road_network.get_all_lanes():
@@ -52,6 +102,10 @@ def extract_map(env) -> MapGeometry:
 
 
 def _others(env):
+    """주변 물체. 자체 생성 지도는 교통 차량, 실제 장면은 기록 속 차량·보행자·자전거·정지 물체 전부."""
+    if is_real(env):
+        return [o for o in env.engine.get_objects().values()
+                if o is not env.agent and str(getattr(o, "metadrive_type", "")) in REAL_KIND]
     return [v for v in env.engine.traffic_manager.vehicles if v is not env.agent]
 
 
@@ -67,7 +121,7 @@ def extract_frame(env, t: float, plan, id_map: dict[str, int], radius: float = 8
             continue
         vid = id_map.setdefault(v.name, len(id_map))
         others.append(Agent(id=vid, x=x, y=y, heading=float(v.heading_theta), length=float(v.top_down_length),
-                            width=float(v.top_down_width), speed=float(v.speed)))
+                            width=float(v.top_down_width), speed=float(v.speed), kind=agent_kind(v)))
     return Frame(t=t, ego=ego, others=tuple(others), plan=None if plan is None else tuple(plan))
 
 
@@ -90,7 +144,14 @@ def _route_lanes(env) -> list:
 
 
 def reference_path(env, ahead_m: float = 60.0, step_m: float = 1.0) -> np.ndarray:
-    """내 위치부터 앞쪽 ahead_m까지 차선 중심선 점들(1m 간격)."""
+    """내 위치부터 앞쪽 ahead_m까지 차선 중심선 점들(1m 간격). 실제 장면은 기록 경로 위의 점들."""
+    if is_real(env):
+        tr = env.agent.navigation.reference_trajectory
+        s0 = float(np.clip(tr.local_coordinates(env.agent.position)[0], 0.0, tr.length))
+        s = np.arange(s0, min(s0 + ahead_m, tr.length), step_m)
+        if len(s) < 2:  # 경로 끝: 마지막 2m의 두 점
+            s = np.array([max(0.0, tr.length - 2.0), tr.length])
+        return np.array([tr.position(x, 0.0) for x in s], dtype=float).reshape(-1, 2)
     lanes = _route_lanes(env)
     s0 = float(np.clip(lanes[0].local_coordinates(env.agent.position)[0], 0.0, lanes[0].length))
     pts: list = []
@@ -115,7 +176,7 @@ def lead_in_lane(env, max_range: float = 100.0) -> tuple[float, float] | None:
     path = reference_path(env, ahead_m=max_range)
     pts = np.array([[v.position[0], v.position[1]] for v in others], dtype=float)
     sd = project_to_path(path, pts)
-    half_width = env.agent.lane.width / 2.0
+    half_width = REAL_HALF_WIDTH if is_real(env) else env.agent.lane.width / 2.0
     cand = [(float(s), float(d), float(v.speed)) for (s, d), v in zip(sd, others)]
     return find_lead(0.0, cand, half_width, ego_length=float(env.agent.top_down_length), max_range=max_range)
 
@@ -146,7 +207,10 @@ def lane_options(env, path: np.ndarray) -> list[tuple[float, int]]:
 
     d는 기준 경로 투영(왼쪽 +). 차선 번호의 좌우 방향을 가정하지 않고 실제 차선 중심점을 투영해 구한다(Review Focus 1).
     옆 차선은 사이 경계선이 점선일 때만 넣는다(실선·가장자리 너머 금지).
+    실제 장면은 기록 경로 하나뿐([(0.0, 0)]): 기록 경로에서 4m 넘게 벗어나면 이탈로 끝나므로 차선을 바꾸지 않는다.
     """
+    if is_real(env):
+        return [(0.0, 0)]
     a, b, idx = env.agent.lane.index
     lanes = env.current_map.road_network.graph[a][b]
     pos = np.asarray(env.agent.position, dtype=float)
@@ -177,3 +241,17 @@ def others_state(env, radius: float = 100.0) -> list[tuple[float, float, float, 
         if math.hypot(x - ex, y - ey) <= radius:
             out.append((x, y, float(v.heading_theta), float(v.speed)))
     return out
+
+
+def current_lane_no(env) -> int:
+    """지금 차선 번호(lane_options의 번호와 같은 체계). 실제 장면은 기록 경로 하나라 0."""
+    return 0 if is_real(env) else int(env.agent.lane.index[2])
+
+
+def planning_solid_points(env) -> np.ndarray:
+    """계획에서 밟지 않을 실선 점(N×2). 실제 장면은 종료 규칙이 실선이 아니라(4m 경로 이탈) 빈 배열."""
+    if is_real(env):
+        return np.empty((0, 2))
+    from avp.sim.mapcheck import physical_solid_points
+
+    return physical_solid_points(env)
