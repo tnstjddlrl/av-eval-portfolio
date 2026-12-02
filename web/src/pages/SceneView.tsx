@@ -50,6 +50,7 @@ export default function SceneView() {
   const { sceneId = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const [view, setView] = useState<'replay' | 'clip'>('replay')
+  const startT = Math.max(0, Number(params.get('t')) || 0) // 실패 분석 근거 링크의 시각
   // 먼저 index.json에서 장면을 찾고, 없으면 파일을 받으러 가지 않고 not_found
   const state = useData(async () => {
     const index = await loadIndex()
@@ -167,6 +168,7 @@ export default function SceneView() {
                 map={map}
                 ep={ep}
                 label={driver}
+                startT={startT}
                 compare={cep ? { ep: cep, label: compare! } : undefined}
               />
             )}

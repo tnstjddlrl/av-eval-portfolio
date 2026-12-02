@@ -160,3 +160,60 @@ export interface LineageJson {
   /** 원장에 없는 현재 결과 파일 수 */
   unrecorded: number
 }
+
+/** analysis.json — 본인이 검증한 AI 실패 분석만. sim/avp/publish.py analysis_site()와 1:1 (결정 기록 0011) */
+export interface AnalysisEvidence {
+  call_id: string
+  /** 그 호출 결과 안의 위치(JSON Pointer) */
+  pointer: string
+  note: string
+  /** 코드가 호출 기록에서 그 위치의 값을 찾았는지 */
+  ok: boolean
+  /** 코드가 호출 기록에서 꺼낸 값(모델이 쓴 값이 아님). 객체·배열은 짧은 JSON 문자열 */
+  value: string | number | boolean | null
+  scene_id: string | null
+  t: number | null
+  driver: string | null
+  tool: string | null
+  error: string | null
+}
+export interface AnalysisClaim {
+  kind: '관찰' | '원인 가설' | '개선 제안'
+  text: string
+  confidence: '높음' | '중간' | '낮음'
+  evidence: AnalysisEvidence[]
+  supported: boolean
+  number_warnings: string[]
+  /** 본인이 본문을 고쳤는지 */
+  edited: boolean
+}
+export interface TraceCall {
+  id: string
+  tool: string
+  purpose: string
+  input: Record<string, unknown>
+  output: unknown
+  is_error: boolean
+}
+export interface AnalysisGroup {
+  id: string
+  driver: string
+  driver_version: string
+  suite: 'pg' | 'real'
+  kind: string
+  n_scenes: number
+  model: string
+  created_at: string
+  code_commit: string
+  verified_at: string
+  summary: string
+  summary_edited: boolean
+  claims: AnalysisClaim[]
+  unknowns: string[]
+  trace: TraceCall[]
+  usage: { input_tokens?: number; output_tokens?: number; cost_usd_est: number }
+}
+export interface AnalysisSiteJson {
+  schema: 'avp.analysis-site/1'
+  groups: AnalysisGroup[]
+}

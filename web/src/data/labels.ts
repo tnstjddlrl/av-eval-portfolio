@@ -60,3 +60,13 @@ export const latestRealGroup = (sc: ScorecardJson) => latestOf(sc, 'real')
 export function clipCaption(reason: string, scene: { map_blocked?: boolean } | undefined): string {
   return scene?.map_blocked ? `${reason} (지도 결함: 실선이 길을 가로막음)` : reason
 }
+
+/** 실패 분석 에이전트의 도구 이름 (sim/avp/agent/tools.py) */
+export const TOOL_LABEL: Record<string, string> = {
+  list_failures: '실패 목록',
+  scene_summary: '장면 요약',
+  timeseries: '시계열',
+  surroundings: '주변 물체',
+  plan_at: '계획 경로',
+  compare_drivers: '운전자 비교',
+}

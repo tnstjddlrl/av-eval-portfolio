@@ -21,15 +21,17 @@ interface Props {
   autoplay?: boolean
   loop?: boolean
   showCharts?: boolean
+  /** 처음 열 때의 재생 시각(초) — 실패 분석의 근거 링크가 ?t=로 넘긴다 */
+  startT?: number
 }
 
 const COMPARE_COLOR = 'var(--compare)'
 
-export function Player({ map, ep, label = ep.meta.driver, compare, autoplay = false, loop = false, showCharts = true }: Props) {
+export function Player({ map, ep, label = ep.meta.driver, compare, autoplay = false, loop = false, showCharts = true, startT = 0 }: Props) {
   const ts = ep.frames.t
   const cts = compare?.ep.frames.t
   const duration = Math.max(ts[ts.length - 1] ?? 0, cts ? (cts[cts.length - 1] ?? 0) : 0)
-  const pb = usePlayback(duration)
+  const pb = usePlayback(duration, startT)
   const [follow, setFollow] = useState(true)
   const [gl] = useState(() => (import.meta.env.MODE === 'test' ? true : webglAvailable()))
   const { play } = pb

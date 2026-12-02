@@ -1,13 +1,14 @@
 import { Link } from 'react-router-dom'
 import failuresText from '../content/ko/failures.md?raw'
 import { BLOCK_LABEL, DRIVER_ORDER } from '../data/labels'
-import { loadIndex, loadScorecard } from '../data/load'
+import { loadAnalysis, loadIndex, loadScorecard } from '../data/load'
 import type { IndexJson, ScorecardJson } from '../data/types'
 import { useData } from '../data/useData'
 import { t } from '../i18n'
 import { Markdown } from '../ui/Markdown'
 import { NuScenesSourceLine } from '../ui/Attribution'
 import { Status } from '../ui/Status'
+import { AgentAnalyses } from './AgentAnalyses'
 
 function analyse(index: IndexJson) {
   const names = index.drivers.map((d) => d.name)
@@ -86,10 +87,10 @@ function RealFailures({ sc, labels }: { sc: ScorecardJson; labels: Record<string
 }
 
 export default function Failures() {
-  const state = useData(() => Promise.all([loadIndex(), loadScorecard()]), [])
+  const state = useData(() => Promise.all([loadIndex(), loadScorecard(), loadAnalysis()]), [])
   return (
     <Status state={state}>
-      {([index, sc]) => {
+      {([index, sc, analysis]) => {
         const { driver, label, n, rows, blocks, examples, total } = analyse(index)
         return (
           <>
@@ -132,6 +133,11 @@ export default function Failures() {
               </table>
             </div>
             <RealFailures sc={sc} labels={Object.fromEntries(index.drivers.map((d) => [d.name, d.label]))} />
+            <AgentAnalyses
+              analysis={analysis}
+              scenes={new Set(index.scenes.map((x) => x.scene_id))}
+              labels={Object.fromEntries(index.drivers.map((d) => [d.name, d.label]))}
+            />
             <section className="about">
               <Markdown source={failuresText} />
             </section>

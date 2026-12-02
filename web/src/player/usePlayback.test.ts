@@ -45,3 +45,9 @@ test('seek는 범위 안으로 자른다', () => {
   act(() => result.current.seek(-1))
   expect(result.current.t).toBe(0)
 })
+
+test('시작 시각을 받으면 그 시각에서 시작하고, 길이 밖이면 자른다', () => {
+  expect(renderHook(() => usePlayback(5, 2.5)).result.current.t).toBe(2.5)
+  expect(renderHook(() => usePlayback(5, 99)).result.current.t).toBe(5)
+  expect(renderHook(() => usePlayback(5, -1)).result.current.t).toBe(0)
+})

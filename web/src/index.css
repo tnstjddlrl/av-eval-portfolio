@@ -174,3 +174,33 @@ td small { color: var(--muted); font-weight: 400; }
 .lineage { position: sticky; left: 8px; max-width: min(80ch, calc(100vw - 64px)); }
 .lineage ul { margin: 4px 0 0; padding-left: 18px; }
 .lineage li { margin: 2px 0; line-height: 1.5; }
+
+/* AI 실패 분석 (본인 검증) — 결정 기록 0011 */
+.agent-analyses { margin-top: 32px; }
+.agent-analyses > .note { max-width: 80ch; }
+.analysis { border-top: 2px solid var(--ink); padding-top: 12px; margin: 20px 0 28px; max-width: 80ch; }
+.analysis h3 { margin: 0 0 4px; font-size: 18px; }
+.analysis h3 .note { white-space: nowrap; }
+.analysis h4 { margin: 16px 0 4px; font-size: 15px; }
+.verify-line { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 0 0 10px; }
+.verified { font-weight: 600; color: var(--ok); }
+.edited { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--limit); color: var(--limit); font-size: 12px; border-radius: 3px; }
+.analysis-summary { line-height: 1.7; }
+.claims { padding-left: 22px; }
+.claim { margin: 12px 0; }
+.claim-head { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.claim-kind { font-weight: 600; font-size: 14px; }
+.kind-obs { color: var(--ink); }
+.kind-cause { color: var(--accent); }
+.kind-fix { color: var(--compare); }
+.claim-text { margin: 4px 0; line-height: 1.7; }
+.evidence { list-style: none; padding: 0; margin: 4px 0 0; font-size: 14px; }
+.evidence li { margin: 2px 0; overflow-wrap: anywhere; }
+.call-id { display: inline-block; min-width: 2.6em; margin-right: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.unknowns { margin-top: 4px; padding-left: 20px; }
+.trace { margin-top: 14px; font-size: 14px; }
+.trace > summary { cursor: pointer; color: var(--accent); }
+.trace ol { padding-left: 22px; }
+.trace li { margin: 6px 0; overflow-wrap: anywhere; }
+.trace pre { max-height: 240px; overflow: auto; background: var(--map-frame); padding: 8px; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+.trace-error { margin-left: 6px; color: var(--bad); font-weight: 600; }

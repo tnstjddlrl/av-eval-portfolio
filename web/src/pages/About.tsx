@@ -1,5 +1,6 @@
 import aiDisclosure from '../content/ko/ai-disclosure.md?raw'
 import evaluation from '../content/ko/evaluation-method.md?raw'
+import failureAgent from '../content/ko/failure-agent.md?raw'
 import limitations from '../content/ko/limitations.md?raw'
 import mcapFoxglove from '../content/ko/mcap-foxglove.md?raw'
 import runLedger from '../content/ko/run-ledger.md?raw'
@@ -37,6 +38,10 @@ export default function About() {
       <section>
         <h2>실행·데이터 원장</h2>
         <Markdown source={runLedger} />
+      </section>
+      <section id="failure-agent">
+        <h2>실패 분석 에이전트</h2>
+        <Markdown source={failureAgent} />
       </section>
       <section>
         <h2>알려진 한계</h2>

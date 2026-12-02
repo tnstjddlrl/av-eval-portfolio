@@ -1,4 +1,4 @@
-import type { EpisodeJson, IndexJson, LineageJson, MapJson, ScorecardJson } from './types'
+import type { AnalysisSiteJson, EpisodeJson, IndexJson, LineageJson, MapJson, ScorecardJson } from './types'
 
 export type LoadErrorKind = 'not_found' | 'corrupt' | 'network'
 
@@ -85,6 +85,15 @@ export const loadEpisode = (driver: string, sceneId: string) =>
 export async function loadLineage(): Promise<LineageJson | null> {
   try {
     return await fetchJson<LineageJson>(`${dataBase()}/lineage.json`)
+  } catch (e) {
+    if (e instanceof DataLoadError && e.kind === 'not_found') return null
+    throw e
+  }
+}
+/** AI 실패 분석은 본인이 검증한 것이 있을 때만 있다: 404면 null, 그 밖의 오류는 그대로 */
+export async function loadAnalysis(): Promise<AnalysisSiteJson | null> {
+  try {
+    return await fetchJson<AnalysisSiteJson>(`${dataBase()}/analysis.json`)
   } catch (e) {
     if (e instanceof DataLoadError && e.kind === 'not_found') return null
     throw e

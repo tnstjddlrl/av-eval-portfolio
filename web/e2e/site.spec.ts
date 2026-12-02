@@ -47,11 +47,18 @@ test('없는 장면은 한국어 오류와 다시 시도', async ({ page }) => {
 test.describe('휴대폰 세로 화면', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
   test('가로 스크롤 없음', async ({ page }) => {
-    for (const path of ['/', '/scorecard', '/scenes', `/scenes/${await heroId(page)}?driver=v1`]) {
+    for (const path of ['/', '/scorecard', '/scenes', '/failures', '/about', `/scenes/${await heroId(page)}?driver=v1`]) {
       await page.goto(path)
       await page.waitForLoadState('networkidle')
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path).toBe(true)
     }
+  })
+  test('실패 분석의 도구 호출 기록을 펼쳐도 가로 스크롤 없음', async ({ page }) => {
+    const res = await page.request.get('/data/analysis.json')
+    test.skip(!res.ok(), '검증된 AI 분석이 없는 데이터')
+    await page.goto('/failures')
+    await page.evaluate(() => document.querySelectorAll('.agent-analyses details').forEach((d) => d.setAttribute('open', '')))
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   })
   test('재생 버튼을 누를 수 있다', async ({ page }) => {
     await page.goto(`/scenes/${await heroId(page)}?driver=v1`)
@@ -165,4 +172,33 @@ test('계보 파일이 없어도 성적표와 실행 기록이 깨지지 않는�
   await expect(page.getByText('계보 정보 없음(원장 없이 만든 공개 묶음)').first()).toBeVisible()
   await page.goto('/runs')
   await expect(page.getByText('계보 정보 없음(원장 없이 만든 공개 묶음)')).toBeVisible()
+})
+
+test('실패 분석 화면: 본인 검증된 AI 분석, 근거 링크, 도구 호출 기록', async ({ page }) => {
+  const res = await page.request.get('/data/analysis.json')
+  test.skip(!res.ok(), '검증된 AI 분석이 없는 데이터')
+  const an = await res.json()
+  const idx = await (await page.request.get('/data/index.json')).json()
+  const sids = new Set(idx.scenes.map((s: { scene_id: string }) => s.scene_id))
+  const g = an.groups[0]
+  await page.goto('/failures')
+  await expect(page.getByRole('heading', { name: 'AI 실패 분석 (본인 검증)' })).toBeVisible()
+  await expect(page.getByText(`AI 초안 → 본인 검증 ${g.verified_at}`).first()).toBeVisible()
+  await expect(page.getByText(g.claims[0].text).first()).toBeVisible()
+  await page.getByText(/도구 호출 기록 \d+회/).first().click()
+  await expect(page.getByText(g.trace[0].purpose).first()).toBeVisible()
+  const linked = an.groups.flatMap((x: { claims: { evidence: { ok: boolean; scene_id: string | null }[] }[] }) =>
+    x.claims.flatMap((c) => c.evidence)).find((e: { ok: boolean; scene_id: string | null }) => e.ok && e.scene_id && sids.has(e.scene_id))
+  if (linked) {
+    await page.getByRole('link', { name: new RegExp(`^${linked.scene_id} ·`) }).first().click()
+    await expect(page).toHaveURL(new RegExp(`/scenes/${linked.scene_id}\\?driver=`))
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  }
+})
+
+test('분석 파일이 없어도 실패 분석 화면이 깨지지 않는다', async ({ page }) => {
+  await page.route('**/data/analysis.json', (r) => r.fulfill({ status: 404, body: 'not found' }))
+  await page.goto('/failures')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'AI 실패 분석 (본인 검증)' })).toHaveCount(0)
 })

@@ -3,11 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 export type Rate = 0.5 | 1 | 2 | 4
 
 /** 재생 시각 하나로 3D·시간 막대·그래프를 함께 움직인다. rAF 타임스탬프로 경과 시간을 잰다. */
-export function usePlayback(duration: number) {
-  const [t, setT] = useState(0)
+export function usePlayback(duration: number, initialT = 0) {
+  const [t, setT] = useState(() => Math.min(Math.max(initialT, 0), duration))
   const [playing, setPlaying] = useState(false)
   const [rate, setRate] = useState<Rate>(1)
-  const tRef = useRef(0)
+  const tRef = useRef(t)
   tRef.current = t
 
   useEffect(() => {
