@@ -112,3 +112,25 @@ test('소개에 nuScenes 출처와 비승인 문구', async ({ page }) => {
   await page.goto('/about')
   await expect(page.getByText(/Motional은 이 사이트를 후원하거나 승인하지 않았습니다/)).toBeVisible()
 })
+
+test('실제 장면 숫자 옆에 라이선스 링크가 있는 출처 표기', async ({ page }) => {
+  // 최종 검토 Important 2: CC BY-NC-SA는 라이선스 주소를 요구한다
+  const license = 'a[href="https://creativecommons.org/licenses/by-nc-sa/4.0/"]'
+  await page.goto('/scorecard')
+  await expect(page.locator(`section:has(h3:has-text("실제 도로 장면")) ${license}`).first()).toBeVisible()
+  await expect(page.locator('section:has(h3:has-text("실제 도로 장면")) th', { hasText: '기록 종료' }).first()).toBeVisible()
+  await page.goto('/failures')
+  await expect(page.locator(`section:has(h2:has-text("실제 도로 장면")) ${license}`)).toBeVisible()
+  await page.goto('/')
+  await expect(page.getByTestId('key-number').filter({ hasText: '실제 도로 장면' }).getByRole('link', { name: /출처/ })).toBeVisible()
+  await page.goto('/about')
+  await expect(page.locator(license).first()).toBeVisible()
+  await expect(page.locator('a[href="https://www.nuscenes.org/terms-of-use"]').first()).toBeVisible()
+})
+
+test('합성 장면 화면에는 그 장면 결과가 있는 운전자만', async ({ page }) => {
+  await page.goto(`/scenes/${await heroId(page)}?driver=v1`)
+  await expect(page.getByRole('button', { name: /v1 차선 유지/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /실제 운전자/ })).toHaveCount(0)
+  await expect(page.locator('.compare-select option', { hasText: '실제 운전자' })).toHaveCount(0)
+})

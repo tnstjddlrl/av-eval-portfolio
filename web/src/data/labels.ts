@@ -18,9 +18,8 @@ export const LOCATION_LABEL: Record<string, string> = {
 }
 /** 실제 장면의 이탈 기준: 기록 경로에서 옆으로 4m 넘게 벗어남 (MetaDrive 기본 규칙) */
 export const REAL_OUT_OF_ROAD = '경로 이탈(기록 경로에서 4m)'
-/** nuScenes 출처 표기 (사이트 여러 곳에 같은 문구) */
-export const NUSCENES_ATTRIBUTION =
-  '실제 도로 장면: nuScenes (Motional AD Inc.), CC BY-NC-SA 4.0. 이 사이트의 실제 장면 결과는 nuScenes를 가공한 것이며 같은 라이선스를 따릅니다. Motional은 이 사이트를 후원하거나 승인하지 않았습니다.'
+/** 실제 장면의 시간 한도는 기록 길이(약 20초) — 합성 장면의 '시간 초과(100초)'와 구분 */
+export const REAL_TIMEOUT = '기록 종료'
 export const TEST_BADGE = '시험용 — 튜닝·학습에 사용 안 함'
 
 export const pct = (v: number, d = 1) => `${(v * 100).toFixed(d)}%`

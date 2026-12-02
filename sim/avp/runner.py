@@ -71,7 +71,8 @@ def run_episode(driver: Driver, env, split: str, density: str, seed: int, *, res
     end_node = lane_index[1] if lane_index else None
     failure = classify_failure(outcome, last.ego, last.others, end_node, yaw_rate,
                                end_segment=(lane_index[0], lane_index[1]) if lane_index else None, blocked=blocked,
-                               real=real)
+                               real=real,
+                               ego_size=(float(env.agent.top_down_length), float(env.agent.top_down_width)) if real else None)
     metrics = episode_metrics(frames, route_completion(env), act_ms if driver.measures_act_time else None, DT)
     meta = EpisodeMeta(
         scene_id=real_scene_id(split, seed) if real else scene_id(split, density, seed), split=split, density=density,

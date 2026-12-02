@@ -37,18 +37,61 @@ REAL_STOPPED = "기록이 끝날 때까지 도착 못 함(멈춤)"
 REAL_SLOW = "기록이 끝날 때까지 도착 못 함(진행 느림)"
 
 
-def _nearest(ego: Ego, agents: Sequence[Agent]) -> Agent | None:
-    return min(agents, key=lambda a: math.hypot(a.x - ego.x, a.y - ego.y)) if agents else None
+def _corners(x: float, y: float, h: float, length: float, width: float) -> list[tuple[float, float]]:
+    c, s = math.cos(h), math.sin(h)
+    return [(x + a * c - b * s, y + a * s + b * c)
+            for a, b in ((length / 2, width / 2), (length / 2, -width / 2), (-length / 2, -width / 2), (-length / 2, width / 2))]
+
+
+def _point_segment(p, a, b) -> float:
+    ax, ay = b[0] - a[0], b[1] - a[1]
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * ax + (p[1] - a[1]) * ay) / (ax * ax + ay * ay or 1e-12)))
+    return math.hypot(p[0] - a[0] - t * ax, p[1] - a[1] - t * ay)
+
+
+def _overlap(p: list, q: list) -> bool:
+    """두 볼록 사각형이 겹치는지(분리축 정리)."""
+    for poly in (p, q):
+        for i in range(4):
+            ex, ey = poly[(i + 1) % 4][0] - poly[i][0], poly[(i + 1) % 4][1] - poly[i][1]
+            nx, ny = -ey, ex
+            pa = [nx * v[0] + ny * v[1] for v in p]
+            qa = [nx * v[0] + ny * v[1] for v in q]
+            if max(pa) < min(qa) or max(qa) < min(pa):
+                return False
+    return True
+
+
+def box_gap(ego: Ego, ego_size: tuple[float, float], a: Agent) -> float:
+    """내 차와 물체의 외곽(회전 사각형) 사이 거리 m. 겹치면 0."""
+    p = _corners(ego.x, ego.y, ego.heading, *ego_size)
+    q = _corners(a.x, a.y, a.heading, a.length, a.width)
+    if _overlap(p, q):
+        return 0.0
+    return min(min(_point_segment(v, q[i], q[(i + 1) % 4]) for v in p for i in range(4)),
+               min(_point_segment(v, p[i], p[(i + 1) % 4]) for v in q for i in range(4)))
+
+
+def _nearest(ego: Ego, agents: Sequence[Agent], ego_size: tuple[float, float] | None = None) -> Agent | None:
+    """충돌 상대: ego_size가 있으면 외곽 간격, 없으면(자체 생성 지도, 1단계부터의 규칙) 중심 거리가 가장 작은 물체."""
+    if not agents:
+        return None
+    if ego_size is not None:
+        return min(agents, key=lambda a: box_gap(ego, ego_size, a))
+    return min(agents, key=lambda a: math.hypot(a.x - ego.x, a.y - ego.y))
 
 
 def classify_failure(outcome: Outcome, ego: Ego, others: Sequence[Agent], end_node: str | None,
                      yaw_rate: float, *, end_segment: tuple[str, str] | None = None,
-                     blocked: Sequence[tuple[str, str]] = (), real: bool = False) -> dict | None:
+                     blocked: Sequence[tuple[str, str]] = (), real: bool = False,
+                     ego_size: tuple[float, float] | None = None) -> dict | None:
     """실패 유형·위치. blocked = 경로에서 모든 차선이 실선에 가로막힌 도로 조각들(avp.sim.mapcheck).
 
     그 조각 안이나 바로 앞 조각에서의 실선 침범·이탈은 운전자 실패가 아니라 지도 결함으로 따로 센다.
     real=True(실제 장면)면 위치(block)는 None이고 실제 장면 전용 유형을 쓴다(결정 기록 0008).
     충돌 상대는 결과 종류에 맞는 물체 중 가장 가까운 것(차량 충돌 → 차량, 물체 충돌 → 차량이 아닌 것).
+    ego_size(내 차 길이, 폭)를 주면 "가장 가까운"을 외곽 간격으로 잰다 — 실제 장면처럼 옆 차로의 차 중심이 더 가까워도
+    실제로 닿은 것은 뒤차인 경우를 구분하려고(최종 검토 Important 1). 자체 생성 지도는 주지 않는다(분류 규칙 그대로).
     """
     if outcome == "arrived":
         return None
@@ -58,7 +101,7 @@ def classify_failure(outcome: Outcome, ego: Ego, others: Sequence[Agent], end_no
                 return {"kind": MAP_BLOCKED, "block": block_type(seg[1])}
     block = None if real else block_type(end_node)
     if outcome == "crash_vehicle":
-        o = _nearest(ego, [a for a in others if a.kind == "vehicle"])
+        o = _nearest(ego, [a for a in others if a.kind == "vehicle"], ego_size)
         if o is None:
             kind = "차량 충돌(상대 위치 불명)"
         else:
@@ -76,7 +119,7 @@ def classify_failure(outcome: Outcome, ego: Ego, others: Sequence[Agent], end_no
             else:
                 kind = "측면 충돌"
     elif outcome == "crash_object":
-        o = _nearest(ego, [a for a in others if a.kind != "vehicle"])
+        o = _nearest(ego, [a for a in others if a.kind != "vehicle"], ego_size)
         kind = REAL_OBJECT_KIND.get(o.kind, "물체 충돌") if (real and o is not None) else "물체 충돌"
     elif outcome == "out_of_road":
         if real:

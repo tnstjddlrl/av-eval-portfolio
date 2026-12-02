@@ -71,3 +71,10 @@ def test_release_blocks_real_scene_in_index_without_license_record(tmp_path):
     idx.write_text(json.dumps(d))
     (repo / "docs/gates/nuscenes-license.md").write_text("공개 확인: 아니오 (숫자만 공개)\n", "utf-8")
     assert any("nuScenes 실제 장면" in p for p in release_problems(repo))
+
+
+def test_license_line_must_say_yes_exactly(tmp_path):  # 최종 검토: '예정'으로 문이 열리면 안 됨
+    repo = make_repo(tmp_path)
+    _add_real_episode(repo)
+    (repo / "docs/gates/nuscenes-license.md").write_text("공개 확인: 예정 (메일 대기)\n", "utf-8")
+    assert any("nuScenes 실제 장면" in p for p in release_problems(repo))

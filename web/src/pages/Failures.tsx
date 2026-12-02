@@ -6,6 +6,7 @@ import type { IndexJson, ScorecardJson } from '../data/types'
 import { useData } from '../data/useData'
 import { t } from '../i18n'
 import { Markdown } from '../ui/Markdown'
+import { NuScenesSourceLine } from '../ui/Attribution'
 import { Status } from '../ui/Status'
 
 function analyse(index: IndexJson) {
@@ -79,6 +80,7 @@ function RealFailures({ sc, labels }: { sc: ScorecardJson; labels: Record<string
           </tbody>
         </table>
       </div>
+      <NuScenesSourceLine />
     </section>
   )
 }

@@ -107,3 +107,13 @@ def test_generated_map_crash_ignores_non_vehicle_neighbours():
     ped = Agent(1, 1.0, 0, 0, 0.7, 0.7, 1, kind="pedestrian")
     car = Agent(2, -4.5, 0, 0, 4.5, 1.9, 6)
     assert classify_failure("crash_vehicle", EGO, [ped, car], "1S0_0_", 0.0)["kind"] == "후방 추돌"
+
+
+def test_real_partner_is_the_touching_object_not_the_nearest_center():  # 최종 검토 Important 1
+    # 멈춘 내 차(4.51×1.85m) 옆 차로 차의 중심이 더 가깝지만(3.4m), 실제로 닿은 것은 바로 뒤에서 들이받은 차
+    beside = Agent(1, 0.5, 3.4, 0, 4.5, 1.85, 0.0)
+    behind = Agent(2, -4.5, 0.3, 0, 4.5, 1.85, 6.0)
+    f = classify_failure("crash_vehicle", EGO, [beside, behind], None, 0.0, real=True, ego_size=(4.51, 1.85))
+    assert f["kind"] == "뒤차 추돌(기록 재생 차량은 반응하지 않음)"
+    # 크기를 주지 않으면(자체 생성 지도) 예전처럼 중심 거리 — 자체 생성 지도 결과를 바꾸지 않는다
+    assert classify_failure("crash_vehicle", EGO, [beside, behind], "1S0_0_", 0.0)["kind"] == "측면 충돌"

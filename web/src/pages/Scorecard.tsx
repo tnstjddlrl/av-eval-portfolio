@@ -1,8 +1,9 @@
-import { DENSITY_LABEL, DRIVER_ORDER, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD, SPLIT_LABEL } from '../data/labels'
+import { DENSITY_LABEL, DRIVER_ORDER, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD, REAL_TIMEOUT, SPLIT_LABEL } from '../data/labels'
 import { loadIndex, loadScorecard } from '../data/load'
 import type { Interval, RealSummary, ScoreGroup, Split } from '../data/types'
 import { useData } from '../data/useData'
 import { t } from '../i18n'
+import { NuScenesSourceLine } from '../ui/Attribution'
 import { Status } from '../ui/Status'
 
 const iv = (x: Interval | undefined, f: (v: number) => string) =>
@@ -15,10 +16,11 @@ const iv = (x: Interval | undefined, f: (v: number) => string) =>
   )
 const num = (d: number) => (v: number) => v.toFixed(d)
 
-function Table({ groups, labels, outOfRoad = OUTCOME_LABEL.out_of_road }: {
+function Table({ groups, labels, outOfRoad = OUTCOME_LABEL.out_of_road, timeout = OUTCOME_LABEL.timeout }: {
   groups: ScoreGroup[]
   labels: Record<string, string>
   outOfRoad?: string
+  timeout?: string
 }) {
   return (
     <div className="table-wrap">
@@ -26,7 +28,7 @@ function Table({ groups, labels, outOfRoad = OUTCOME_LABEL.out_of_road }: {
         <thead>
           <tr>
             <th>운전자</th><th>교통량</th><th>n</th><th>충돌률</th><th>{outOfRoad}</th>
-            <th>{OUTCOME_LABEL.arrived}</th><th>{OUTCOME_LABEL.timeout}</th><th>경로 완주율</th><th>평균 속도 km/h</th>
+            <th>{OUTCOME_LABEL.arrived}</th><th>{timeout}</th><th>경로 완주율</th><th>평균 속도 km/h</th>
             <th>저크(95%) m/s³</th><th>계산 시간 ms</th>
           </tr>
         </thead>
@@ -63,7 +65,7 @@ function RealSection({ split, groups, labels, real }: {
   if (!groups.length) return null
   const c = real?.splits[split]
   return (
-    <>
+    <section className="real-section">
       <h3>실제 도로 장면 (nuScenes · 기록 재생)</h3>
       <p className="note">{t('scorecard.realNote')}</p>
       {c && (
@@ -72,8 +74,10 @@ function RealSection({ split, groups, labels, real }: {
           {c.human_not_arrived}개
         </p>
       )}
-      <Table groups={[...groups].sort((a, b) => order(a.driver) - order(b.driver))} labels={labels} outOfRoad={REAL_OUT_OF_ROAD} />
-    </>
+      <Table groups={[...groups].sort((a, b) => order(a.driver) - order(b.driver))} labels={labels}
+        outOfRoad={REAL_OUT_OF_ROAD} timeout={REAL_TIMEOUT} />
+      <NuScenesSourceLine />
+    </section>
   )
 }
 

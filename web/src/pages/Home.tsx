@@ -5,6 +5,7 @@ import type { IndexJson, ScoreGroup, ScorecardJson } from '../data/types'
 import { useData } from '../data/useData'
 import { t } from '../i18n'
 import { Player } from '../player/Player'
+import { NuScenesSourceLine } from '../ui/Attribution'
 import { Status } from '../ui/Status'
 
 function HeroPlayer({ sceneId, split, driver, label }: { sceneId: string; split: string; driver: string; label: string }) {
@@ -31,6 +32,7 @@ function RealNumber({ g, sc, labels }: { g: ScoreGroup; sc: ScorecardJson; label
         {rc && ` · 경로 진행률 ${pct(rc.value)}`}
         {imp && ` · ${imp.previous} 대비 ${pp(imp.crash.value)}`}
       </span>
+      <NuScenesSourceLine />
     </div>
   )
 }

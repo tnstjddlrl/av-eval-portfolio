@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import {
-  BLOCK_LABEL, DENSITY_LABEL, DRIVER_ORDER, isFailure, LOCATION_LABEL, NUSCENES_ATTRIBUTION, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD,
+  BLOCK_LABEL, DENSITY_LABEL, DRIVER_ORDER, isFailure, LOCATION_LABEL, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD, REAL_TIMEOUT,
   SPLIT_LABEL, TEST_BADGE,
 } from '../data/labels'
 import { dataBase, DataLoadError, loadEpisode, loadIndex, loadMap } from '../data/load'
@@ -9,10 +9,12 @@ import type { EpisodeJson, SceneResult } from '../data/types'
 import { useData } from '../data/useData'
 import { t } from '../i18n'
 import { Player } from '../player/Player'
+import { NuScenesAttribution } from '../ui/Attribution'
 import { Status } from '../ui/Status'
 
 function ResultLine({ label, r, real }: { label: string; r: SceneResult; real: boolean }) {
-  const outcome = real && r.outcome === 'out_of_road' ? REAL_OUT_OF_ROAD : OUTCOME_LABEL[r.outcome]
+  const outcome = !real ? OUTCOME_LABEL[r.outcome] : r.outcome === 'out_of_road' ? REAL_OUT_OF_ROAD
+    : r.outcome === 'timeout' ? REAL_TIMEOUT : OUTCOME_LABEL[r.outcome]
   const where = r.failure?.block ? ` · ${BLOCK_LABEL[r.failure.block] ?? r.failure.block}` : ''
   return (
     <p className={`result ${isFailure(r.outcome) ? 'bad' : 'ok'}`}>
@@ -63,6 +65,8 @@ export default function SceneView() {
         const labels = Object.fromEntries(index.drivers.map((d) => [d.name, d.label]))
         const clip = index.clips.find((c) => c.scene_id === sceneId && c.driver === driver)
         const real = scene.density === 'real'
+        // 이 장면에 결과가 있는 운전자만 (합성 장면에 '실제 운전자'가 늘 비활성으로 보이지 않게 — 최종 검토)
+        const drivers = index.drivers.filter((d) => scene.results[d.name])
         const set = (next: Record<string, string | null>) => {
           const p = new URLSearchParams(params)
           for (const [k, v] of Object.entries(next)) {
@@ -89,7 +93,10 @@ export default function SceneView() {
             </p>
             {real && (
               <p className="note" role="note">
-                {t('scene.realNote')} <small className="attribution">{NUSCENES_ATTRIBUTION}</small>
+                {t('scene.realNote')}{' '}
+                <small className="attribution">
+                  <NuScenesAttribution />
+                </small>
               </p>
             )}
             {scene.map_blocked && (
@@ -99,8 +106,8 @@ export default function SceneView() {
             )}
             <div className="toolbar">
               <span>{t('scene.driver')}</span>
-              {index.drivers.map((d) => (
-                <button key={d.name} type="button" aria-pressed={d.name === driver} disabled={!scene.results[d.name]}
+              {drivers.map((d) => (
+                <button key={d.name} type="button" aria-pressed={d.name === driver}
                   onClick={() => set({ driver: d.name, compare: compare === d.name ? null : compare })}>
                   {d.label}
                 </button>
@@ -110,7 +117,7 @@ export default function SceneView() {
                 {t('scene.compare')}
                 <select value={compare ?? ''} onChange={(e) => set({ compare: e.target.value || null })}>
                   <option value="">{t('scene.compareNone')}</option>
-                  {index.drivers.filter((d) => d.name !== driver).map((d) => (
+                  {drivers.filter((d) => d.name !== driver).map((d) => (
                     <option key={d.name} value={d.name}>{d.label}</option>
                   ))}
                 </select>

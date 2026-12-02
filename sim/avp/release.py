@@ -12,7 +12,7 @@ from pathlib import Path
 
 GATES = ("stage1-g1-v1.md", "stage1-g2-evaluation.md", "stage1-g3-web.md")
 PASS_LINE = re.compile(r"^통과:\s*\d{4}-\d{2}-\d{2}", re.MULTILINE)
-LICENSE_OK = re.compile(r"^공개 확인:\s*예", re.MULTILINE)
+LICENSE_OK = re.compile(r"^공개 확인:\s*예(?![가-힣])", re.MULTILINE)  # '예정'·'예외'는 통과 아님
 REAL_LEAK = ("nuScenes 실제 장면 궤적·지도가 공개 묶음에 있음 — 약관 확인 기록(docs/gates/nuscenes-license.md "
              "'공개 확인: 예') 없이 배포 불가")
 SELF_CLAIM = "설명 글은 본인이"
