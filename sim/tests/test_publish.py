@@ -289,3 +289,16 @@ def test_test_mode_publishes_only_test_real_scenes(tmp_path):  # 사용자 결�
     assert [s["scene_id"] for s in idx["scenes"] if s["density"] == "real"] == ["test-real-00103"]
     sc = json.loads((site / "scorecard.json").read_text())
     assert sc["real"]["mode"] == "test" and any(g["density"] == "real" and g["split"] == "dev" for g in sc["groups"])
+
+
+def test_publish_writes_lineage_and_without_ledger_has_none(tmp_path):  # Review Focus 4
+    from avp.ledger import connect, import_existing
+
+    data = _data_with_real(tmp_path)
+    build_site_data(data, tmp_path / "a")
+    assert not (tmp_path / "a/lineage.json").exists()
+    import_existing(connect(data / "ledger.sqlite"), data)
+    build_site_data(data, tmp_path / "b")
+    lin = json.loads((tmp_path / "b/lineage.json").read_text())
+    assert lin["schema"] == "avp.lineage/1" and lin["unrecorded"] == 0 and "v2|dev|real" in lin["groups"]
+    assert "scene_ids" not in json.dumps(lin) and "dev-real-00061" not in json.dumps(lin)  # 장면 목록은 싣지 않는다

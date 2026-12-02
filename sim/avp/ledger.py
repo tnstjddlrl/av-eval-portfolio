@@ -159,3 +159,40 @@ def list_runs(conn: sqlite3.Connection) -> list[dict]:
         "(SELECT COUNT(*) FROM episodes e WHERE e.run_id = r.id) AS episodes "
         "FROM runs r JOIN scene_sets s ON s.id = r.scene_set_id JOIN datasets d ON d.id = r.dataset_id ORDER BY r.id")
     return [dict(r) for r in rows]
+
+
+def lineage(conn: sqlite3.Connection, data_dir: Path) -> dict:
+    """현재 결과 파일(data_dir/runs)을 지문으로 원장의 실행에 이어, 성적표 그룹별 계보를 만든다.
+
+    그룹 키는 성적표(avp.metrics.aggregate)와 같다: "<운전자>|<분할>|<교통량>" (low·mid·high·real, 합성 전체 all).
+    같은 지문이 여러 실행에 있으면(같은 바이트 결과를 다시 기록) 가장 최근 실행으로 잇는다.
+    장면 목록은 싣지 않는다(장면 수·선정 규칙·목록 지문만).
+    """
+    newest: dict[str, int] = {r[0]: int(r[1]) for r in
+                              conn.execute("SELECT file_sha256, MAX(run_id) FROM episodes GROUP BY file_sha256")}
+    counts: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
+    unrecorded = 0
+    for path in sorted(Path(data_dir).glob("runs/*/*.json.gz")):
+        run_id = newest.get(_sha256(path))
+        if run_id is None:
+            unrecorded += 1
+            continue
+        m = read_gz_json(path)["meta"]
+        keys = [f"{m['driver']}|{m['split']}|{m['density']}"]
+        if m["density"] != "real":
+            keys.append(f"{m['driver']}|{m['split']}|all")
+        for key in keys:
+            counts[key][run_id] += 1
+    groups = {k: [{"run": rid, "episodes": n} for rid, n in sorted(v.items())] for k, v in sorted(counts.items())}
+    used = sorted({x["run"] for g in groups.values() for x in g})
+    runs, scene_sets, datasets = {}, {}, {}
+    for rid in used:
+        r = dict(conn.execute("SELECT * FROM runs WHERE id = ?", (rid,)).fetchone())
+        runs[str(rid)] = {k: r[k] for k in ("origin", "command", "started_at", "finished_at", "driver", "driver_version",
+                                            "code_commit", "metadrive_version", "scene_set_id", "dataset_id")}
+        s = conn.execute("SELECT * FROM scene_sets WHERE id = ?", (r["scene_set_id"],)).fetchone()
+        scene_sets[s["id"]] = {"suite": s["suite"], "split": s["split"], "n": s["n"], "description": s["description"]}
+        d = conn.execute("SELECT * FROM datasets WHERE id = ?", (r["dataset_id"],)).fetchone()
+        datasets[d["id"]] = {"kind": d["kind"], "version": d["version"], "detail": json.loads(d["detail"])}
+    return {"schema": "avp.lineage/1", "groups": groups, "runs": runs, "scene_sets": scene_sets, "datasets": datasets,
+            "unrecorded": unrecorded}

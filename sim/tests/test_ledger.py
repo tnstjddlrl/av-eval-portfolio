@@ -6,7 +6,7 @@ import pytest
 
 from avp.fixtures import _episode
 from avp.frames import episode_to_json, read_gz_json, write_gz_json
-from avp.ledger import connect, dataset_for, import_existing, list_runs, record_run
+from avp.ledger import connect, dataset_for, import_existing, lineage, list_runs, record_run
 
 
 def _write(data: Path, driver: str, split: str, density: str, seed: int, commit: str) -> Path:
@@ -67,3 +67,42 @@ def test_real_dataset_records_selection_and_list_hash(tmp_path):
     ds = dataset_for(read_gz_json(next(data.glob("runs/v2/*.json.gz")))["meta"], data)
     assert ds["kind"] == "nuscenes" and ds["detail"]["rule"] == "nuScenes 공식 val 전부(이름순)"
     assert ds["id"].startswith("ds-nuscenes-test-") and len(ds["detail"]["scenes_json_sha256"]) == 64
+
+
+def _rewrite(data: Path, driver: str, scene_id: str, commit: str) -> None:
+    """그 결과 파일의 meta 커밋만 바꿔 다시 쓴다(한 장면만 새 커밋으로 다시 돌린 셈 — 지문도 바뀜)."""
+    path = data / "runs" / driver / f"{scene_id}.json.gz"
+    d = read_gz_json(path)
+    d["meta"]["code_commit"] = commit
+    write_gz_json(d, path)
+
+
+def test_lineage_lists_every_contributing_run(tmp_path):  # Review Focus 1
+    data = _data(tmp_path, [("v2", "test", "mid", 10000, "abc1234"), ("v2", "test", "mid", 10001, "abc1234")])
+    conn = connect(data / "ledger.sqlite")
+    import_existing(conn, data)
+    _rewrite(data, "v2", "test-mid-10001", commit="def5678")
+    import_existing(conn, data)
+    lin = lineage(conn, data)
+    g = lin["groups"]["v2|test|mid"]
+    assert sorted(x["episodes"] for x in g) == [1, 1] and len({x["run"] for x in g}) == 2
+    assert lin["groups"]["v2|test|all"] == g
+    assert {lin["runs"][str(x["run"])]["code_commit"] for x in g} == {"abc1234", "def5678"}
+
+
+def test_lineage_counts_unrecorded_files(tmp_path):  # Review Focus 2
+    data = _data(tmp_path, [("v1", "dev", "low", 0, "abc1234")])
+    conn = connect(data / "ledger.sqlite")
+    lin = lineage(conn, data)
+    assert lin["unrecorded"] == 1 and lin["groups"] == {}
+    assert lin["schema"] == "avp.lineage/1"
+
+
+def test_lineage_resolves_shared_fingerprint_to_newest_run(tmp_path):  # 같은 바이트 결과를 다시 기록한 경우
+    data = _data(tmp_path, [("reference", "dev", "low", 0, "abc1234")])
+    conn = connect(data / "ledger.sqlite")
+    paths = sorted(data.glob("runs/reference/*.json.gz"))
+    first = record_run(conn, origin="recorded", command="a", started_at="t1", finished_at="t1", episode_paths=paths, data_dir=data)
+    second = record_run(conn, origin="recorded", command="b", started_at="t2", finished_at="t2", episode_paths=paths, data_dir=data)
+    assert second > first
+    assert lineage(conn, data)["groups"]["reference|dev|low"] == [{"run": second, "episodes": 1}]

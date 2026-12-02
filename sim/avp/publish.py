@@ -108,7 +108,7 @@ def _real_block(rows: Sequence[dict], failures: dict, data_dir: Path, real_mode:
 
 
 def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = None,
-                    real_mode: Literal["numbers", "test", "full"] = "numbers") -> None:
+                    real_mode: Literal["numbers", "test", "full"] = "numbers", ledger_path: Path | None = None) -> None:
     """실제 장면(nuScenes) 공개 범위. 숫자(성적표)는 늘 싣고, 궤적·지도·장면 목록은:
     numbers(기본) = 싣지 않음, test = 시험용 장면만(2026-12-02 사용자 결정), full = 전부. 결정 기록 0008.
     """
@@ -181,4 +181,15 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
     scorecard = aggregate(rows) | {"improvements": improvements(rows), "map_blocked": map_blocked}
     if any(r["density"] == "real" for r in rows):
         scorecard["real"] = _real_block(rows, failures, data_dir, real_mode)
+    # 계보: 원장(data/ledger.sqlite)이 있으면 성적표 그룹별 출처 요약을 싣는다(원장 파일 자체는 싣지 않음, 0010)
+    ledger_file = Path(ledger_path) if ledger_path else data_dir / "ledger.sqlite"
+    if ledger_file.exists():
+        from avp.ledger import connect, lineage
+
+        conn = connect(ledger_file)
+        try:
+            lin = lineage(conn, data_dir)
+        finally:
+            conn.close()
+        (out_dir / "lineage.json").write_text(json.dumps(lin, ensure_ascii=False, separators=(",", ":")), "utf-8")
     (out_dir / "scorecard.json").write_text(json.dumps(scorecard, ensure_ascii=False, separators=(",", ":")), "utf-8")
