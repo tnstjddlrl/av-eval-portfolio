@@ -97,6 +97,22 @@ test.describe('휴대폰 세로 화면', () => {
     await page.evaluate(() => document.querySelectorAll('.agent-analyses details').forEach((d) => d.setAttribute('open', '')))
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   })
+  test('장면 도구줄: 줄바꿈된 줄의 첫 항목이 들여써지지 않는다', async ({ page }) => {
+    await page.goto(`/scenes/${await heroId(page)}?driver=v1`)
+    await expect(page.locator('.mcap-button')).toBeVisible()
+    const offsets = await page.locator('.toolbar').evaluate((bar) => {
+      const left = bar.getBoundingClientRect().left
+      const rows = new Map<number, number>()
+      for (const el of bar.children) {
+        const r = el.getBoundingClientRect()
+        if (r.width === 0 || getComputedStyle(el).position === 'absolute') continue
+        const top = Math.round(r.top)
+        rows.set(top, Math.min(rows.get(top) ?? Infinity, r.left - left))
+      }
+      return [...rows.values()]
+    })
+    expect(offsets.every((x) => x <= 1), JSON.stringify(offsets)).toBe(true)
+  })
   test('재생 버튼을 누를 수 있다', async ({ page }) => {
     await page.goto(`/scenes/${await heroId(page)}?driver=v1`)
     await page.getByRole('button', { name: '재생', exact: true }).tap()
@@ -152,6 +168,14 @@ test('실제 장면 재생: 위치·출처 표기와 물체 범례', async ({ pa
   await expect(page.getByText(/실제 도로 장면 · .+ · nuScenes /)).toBeVisible()
   await expect(page.getByText(/CC BY-NC-SA 4.0/)).toBeVisible()
   await expect(page.getByLabel('주변 물체 범례')).toBeVisible()
+})
+
+test('글 안 링크는 강조색(브라우저 기본 파란색이 아님)', async ({ page }) => {
+  await page.goto('/about')
+  const link = page.getByRole('link', { name: /github\.com\/tnstjddlrl/ })
+  await expect(link).toHaveCSS('color', 'rgb(31, 95, 191)')
+  await page.goto('/')
+  await expect(page.getByRole('navigation').getByRole('link', { name: '성적표' })).toHaveCSS('color', 'rgb(94, 102, 107)')
 })
 
 test('소개에 nuScenes 출처와 비승인 문구', async ({ page }) => {
