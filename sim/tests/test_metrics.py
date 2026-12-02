@@ -137,3 +137,14 @@ def test_aggregate_includes_p95_jerk():
     rows = [r | {"p95_abs_jerk": 2.0} for r in sample_rows()]
     allg = next(x for x in aggregate(rows)["groups"] if x["density"] == "all")
     assert allg["means"]["p95_abs_jerk"]["value"] == pytest.approx(2.0)
+
+
+def test_all_group_excludes_real_scenes():
+    from avp.metrics import aggregate
+
+    def _row(driver, split, density, outcome):
+        return {"driver": driver, "split": split, "density": density, "outcome": outcome, "route_completion": 1.0}
+
+    rows = [_row("v2", "dev", "mid", "arrived"), _row("v2", "dev", "real", "crash_vehicle")]
+    g = {x["density"]: x for x in aggregate(rows)["groups"]}
+    assert g["all"]["n"] == 1 and g["real"]["n"] == 1

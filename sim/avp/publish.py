@@ -8,14 +8,16 @@ from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 from avp.frames import read_gz_json, write_gz_json
 from avp.metrics import aggregate
 
 LABELS = {
-    "reference": "참고선 (MetaDrive 내장 IDM, 내 버전 아님)",
+    "reference": "참고선 (MetaDrive 내장 IDM · 실제 장면에서는 기록 경로를 따라감 · 내 버전 아님)",
     "v1": "v1 차선 유지",
     "v2": "v2 차선 변경·회피",
+    "human": "실제 운전자 (nuScenes 기록 재생 · 참고용)",
 }
 LATEST = "v2"  # 대표 장면·영상·첫 화면 숫자의 기준이 되는 최신 내 버전
 PREVIOUS = {"v2": "v1"}  # 개선 폭 = 새 버전 − 직전 버전
@@ -34,13 +36,18 @@ def pick_hero(rows: Sequence[dict], driver: str = LATEST) -> str | None:
     return cand[(len(cand) - 1) // 2]["scene_id"]
 
 
+def _suite(row: dict) -> str:
+    """장면 묶음: 실제 장면(nuScenes) "real" / 자체 생성 지도 "pg"."""
+    return "real" if row["density"] == "real" else "pg"
+
+
 def improvements(rows: Sequence[dict]) -> list[dict]:
-    """개선 폭 = 새 버전 − 직전 버전 (분할별, 비율은 0~1 차이)."""
+    """개선 폭 = 새 버전 − 직전 버전 (장면 묶음·분할별, 비율은 0~1 차이)."""
     out = []
     for new, prev in PREVIOUS.items():
-        for split in sorted({r["split"] for r in rows}):
-            a = [r for r in rows if r["driver"] == new and r["split"] == split]
-            b = [r for r in rows if r["driver"] == prev and r["split"] == split]
+        for suite, split in sorted({(_suite(r), r["split"]) for r in rows}):
+            a = [r for r in rows if r["driver"] == new and r["split"] == split and _suite(r) == suite]
+            b = [r for r in rows if r["driver"] == prev and r["split"] == split and _suite(r) == suite]
             if not a or not b:
                 continue
 
@@ -51,7 +58,7 @@ def improvements(rows: Sequence[dict]) -> list[dict]:
                 return sum(r["route_completion"] for r in rs) / len(rs)
 
             crash = lambda o: o in ("crash_vehicle", "crash_object")  # noqa: E731
-            out.append({"driver": new, "previous": prev, "split": split,
+            out.append({"driver": new, "previous": prev, "split": split, "suite": suite,
                         "crash": {"value": rate(a, crash) - rate(b, crash)},
                         "arrived": {"value": rate(a, lambda o: o == "arrived") - rate(b, lambda o: o == "arrived")},
                         "route_completion": {"value": mean_rc(a) - mean_rc(b)}})
@@ -79,19 +86,47 @@ def _thin_others(ep: dict, others_hz: float) -> dict:
     return ep
 
 
-def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = None) -> None:
+def _real_block(rows: Sequence[dict], failures: dict, data_dir: Path, real_mode: str) -> dict:
+    """성적표의 실제 장면 요약: 공개 방식, 분할별 포함·제외 장면 수, 실제 운전자 미도착 수, 개발용 실패 유형 수."""
+    real = [r for r in rows if r["density"] == "real"]
+    splits = {}
+    for split in ("dev", "test"):
+        f = data_dir / "nuscenes" / split / "scenes.json"
+        if not f.exists():
+            continue
+        listed = json.loads(f.read_text("utf-8"))["scenes"]
+        splits[split] = {"included": sum(1 for s in listed if s["included"]),
+                         "excluded": sum(1 for s in listed if not s["included"]),
+                         "human_not_arrived": sum(1 for r in real if r["driver"] == "human" and r["split"] == split
+                                                  and r["outcome"] != "arrived")}
+    kinds: dict[str, Counter] = {}
+    for r in real:
+        fail = failures.get((r["driver"], r["scene_id"]))
+        if r["split"] == "dev" and fail and r["driver"] != "human":
+            kinds.setdefault(r["driver"], Counter())[fail["kind"]] += 1
+    return {"mode": real_mode, "splits": splits, "failure_kinds": {d: dict(c) for d, c in sorted(kinds.items())}}
+
+
+def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = None,
+                    real_mode: Literal["numbers", "full"] = "numbers") -> None:
+    """real_mode="numbers"(기본): 실제 장면은 성적표 숫자만 싣고 궤적·지도는 싣지 않는다(nuScenes 약관 확인 전, 0008)."""
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     episodes = sorted(data_dir.glob("runs/*/*.json.gz"))
     _prepare_out(out_dir)
-    rows, versions, scenes = [], {}, {}
+    rows, versions, scenes, failures = [], {}, {}, {}
     for path in episodes:
         ep = read_gz_json(path)
         m = ep["meta"]
         rows.append({"scene_id": m["scene_id"], "driver": m["driver"], "split": m["split"], "density": m["density"],
                      "outcome": ep["outcome"], **ep["metrics"]})
         versions.setdefault(m["driver"], Counter())[m["driver_version"]] += 1
+        failures[(m["driver"], m["scene_id"])] = ep.get("failure")
+        if m["density"] == "real" and real_mode != "full":
+            continue  # 숫자만: 장면 목록·재생 파일에 넣지 않는다
         sc = scenes.setdefault(m["scene_id"], {"scene_id": m["scene_id"], "split": m["split"],
                                                "density": m["density"], "seed": m["seed"], "results": {}})
+        if m["density"] == "real":
+            sc["location"], sc["source_scene"] = m.get("location"), m.get("source_scene")
         sc["results"][m["driver"]] = {"outcome": ep["outcome"], "route_completion": ep["metrics"]["route_completion"],
                                       "duration_s": ep["metrics"]["duration_s"], "failure": ep.get("failure")}
         dest = out_dir / "episodes" / m["driver"] / path.name
@@ -107,7 +142,7 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
         if f.exists():
             checked[split] = {int(k) for k in json.loads(f.read_text("utf-8"))["blocked"]}
     for sc in scenes.values():
-        if sc["split"] in checked:
+        if sc["split"] in checked and sc["density"] != "real":  # 지도 결함 검사는 자체 생성 지도(시드)만
             sc["map_blocked"] = sc["seed"] in checked[sc["split"]]
     map_blocked = {split: {"maps": len(seeds), "checked": True,
                            "scenes": sum(1 for sc in scenes.values() if sc["split"] == split and sc.get("map_blocked"))}
@@ -142,4 +177,6 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
     }
     (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), "utf-8")
     scorecard = aggregate(rows) | {"improvements": improvements(rows), "map_blocked": map_blocked}
+    if any(r["density"] == "real" for r in rows):
+        scorecard["real"] = _real_block(rows, failures, data_dir, real_mode)
     (out_dir / "scorecard.json").write_text(json.dumps(scorecard, ensure_ascii=False, separators=(",", ":")), "utf-8")

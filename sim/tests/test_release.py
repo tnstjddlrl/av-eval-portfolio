@@ -47,3 +47,27 @@ def test_self_authorship_claim_without_passed_gates_blocks_release(tmp_path):
 def test_dev_version_and_missing_test_results_block_release(tmp_path):
     probs = release_problems(make_repo(tmp_path, v1_version="1.0.0-dev", has_test=False))
     assert any("-dev" in p for p in probs) and any("시험용" in p for p in probs)
+
+
+def _add_real_episode(repo):
+    ep = repo / "web/public/data/episodes/v2/test-real-00001.json.gz"
+    ep.parent.mkdir(parents=True, exist_ok=True)
+    ep.write_bytes(b"x")
+
+
+def test_release_blocks_real_trajectories_without_license_record(tmp_path):  # Review Focus 5
+    repo = make_repo(tmp_path)  # 기존 도우미
+    _add_real_episode(repo)
+    assert any("nuScenes 실제 장면" in p for p in release_problems(repo))
+    (repo / "docs/gates/nuscenes-license.md").write_text("공개 확인: 예 (2026-12-10, 메일 답변)\n", "utf-8")
+    assert not any("nuScenes 실제 장면" in p for p in release_problems(repo))
+
+
+def test_release_blocks_real_scene_in_index_without_license_record(tmp_path):
+    repo = make_repo(tmp_path)
+    idx = repo / "web/public/data/index.json"
+    d = json.loads(idx.read_text())
+    d["scenes"].append({"scene_id": "dev-real-00061", "split": "dev", "density": "real"})
+    idx.write_text(json.dumps(d))
+    (repo / "docs/gates/nuscenes-license.md").write_text("공개 확인: 아니오 (숫자만 공개)\n", "utf-8")
+    assert any("nuScenes 실제 장면" in p for p in release_problems(repo))

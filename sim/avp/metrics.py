@@ -90,12 +90,17 @@ def _group(rows: Sequence[dict], driver: str, split: str, density: str) -> dict:
 
 
 def aggregate(rows: Sequence[dict]) -> dict:
-    """(운전자, 분할, 교통량)별 + 교통량 전체("all") 그룹의 비율·평균과 구간."""
+    """(운전자, 분할, 교통량)별 + 교통량 전체("all") 그룹의 비율·평균과 구간.
+
+    실제 장면("real")은 따로 한 그룹이고 "all"(자체 생성 지도 전체)에 섞지 않는다.
+    """
     groups = []
     keys = sorted({(r["driver"], r["split"]) for r in rows})
     for driver, split in keys:
         sub = [r for r in rows if r["driver"] == driver and r["split"] == split]
         for density in sorted({r["density"] for r in sub}):
             groups.append(_group([r for r in sub if r["density"] == density], driver, split, density))
-        groups.append(_group(sub, driver, split, "all"))
+        pg = [r for r in sub if r["density"] != "real"]
+        if pg:
+            groups.append(_group(pg, driver, split, "all"))
     return {"groups": groups}

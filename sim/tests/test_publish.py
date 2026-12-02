@@ -53,7 +53,8 @@ def test_build_site_data_layout(tmp_path):
     assert {s["split"] for s in idx["scenes"]} == {"dev", "test"}
     assert {d["name"] for d in idx["drivers"]} == {"reference", "v1", "v2"}
     labels = {d["name"]: d["label"] for d in idx["drivers"]}
-    assert labels["reference"] == "참고선 (MetaDrive 내장 IDM, 내 버전 아님)" and labels["v1"] == "v1 차선 유지"
+    assert labels["reference"] == "참고선 (MetaDrive 내장 IDM · 실제 장면에서는 기록 경로를 따라감 · 내 버전 아님)"
+    assert labels["v1"] == "v1 차선 유지"
     crash = next(s for s in idx["scenes"] if s["scene_id"] == "fixture-dev-mid-00001")
     assert crash["results"]["v1"]["outcome"] == "crash_vehicle"
     assert (tmp_path / "site/episodes/v1/fixture-dev-mid-00001.json.gz").exists()
@@ -176,3 +177,88 @@ def test_thinning_keeps_first_and_last_frame():
         ep = {"meta": {"dt": 0.1}, "frames": {"others": [[[i]] for i in range(n)]}}
         out = _thin_others(ep, 2.5)["frames"]["others"]
         assert out[0] == [[0]] and out[-1] == [[n - 1]], n
+
+
+# --- 실제 장면(nuScenes): 숫자만/전체 공개 ---
+def _real_episode(driver, outcome, scene="scene-0061", number=61, split="dev"):
+    from dataclasses import replace
+
+    from avp.fixtures import _episode
+
+    ep = _episode(f"{split}-real-{number:05d}", split, "real", number, "v2", 30, 2, outcome)
+    meta = replace(ep.meta, driver=driver, driver_version="nuscenes-log" if driver == "human" else ep.meta.driver_version,
+                   location="singapore-onenorth", source_scene=scene)
+    return replace(ep, meta=meta)
+
+
+def _data_with_real(tmp_path):
+    """자체 생성 지도 픽스처 + 합성 실제 장면 1개(human 도착, v2 충돌) + 개발용 장면 목록(포함 1, 제외 2)."""
+    from avp.fixtures import write_fixture_dataset
+    from avp.frames import episode_to_json, map_to_json, write_gz_json
+    from avp.fixtures import _road_map
+
+    write_fixture_dataset(tmp_path / "pg-site")
+    data = as_data_dir(tmp_path / "pg-site", tmp_path / "data")
+    for drv, oc in (("human", "arrived"), ("v2", "crash_vehicle")):
+        ep = _real_episode(drv, oc)
+        write_gz_json(episode_to_json(ep), data / "runs" / drv / f"{ep.meta.scene_id}.json.gz")
+    write_gz_json(map_to_json(_road_map(40.0)), data / "maps" / "dev-real-00061.json.gz")
+    listing = {"split": "dev", "db": "/x", "min_path_m": 20.0, "scenes": [
+        {"name": "scene-0061", "included": True}, {"name": "scene-0553", "included": False},
+        {"name": "scene-1100", "included": False}]}
+    (data / "nuscenes" / "dev").mkdir(parents=True)
+    (data / "nuscenes" / "dev" / "scenes.json").write_text(json.dumps(listing))
+    return data
+
+
+def test_numbers_mode_keeps_real_trajectories_out(tmp_path):  # Review Focus 5
+    data = _data_with_real(tmp_path)
+    build_site_data(data, tmp_path / "site")
+    site = tmp_path / "site"
+    assert not list(site.glob("episodes/*/*-real-*")) and not list(site.glob("maps/*-real-*"))
+    idx = json.loads((site / "index.json").read_text())
+    assert all(s["density"] != "real" for s in idx["scenes"])
+    sc = json.loads((site / "scorecard.json").read_text())
+    assert any(g["density"] == "real" for g in sc["groups"])
+    assert sc["real"]["mode"] == "numbers"
+    assert sc["real"]["splits"]["dev"] == {"included": 1, "excluded": 2, "human_not_arrived": 0}
+    assert sum(sc["real"]["failure_kinds"]["v2"].values()) == 1 and "human" not in sc["real"]["failure_kinds"]
+
+
+def test_full_mode_publishes_real_scenes_with_location(tmp_path):
+    data = _data_with_real(tmp_path)
+    build_site_data(data, tmp_path / "site", real_mode="full")
+    idx = json.loads((tmp_path / "site" / "index.json").read_text())
+    real = [s for s in idx["scenes"] if s["density"] == "real"]
+    assert real and real[0]["location"] == "singapore-onenorth" and real[0]["source_scene"] == "scene-0061"
+    assert (tmp_path / "site/episodes/v2/dev-real-00061.json.gz").exists()
+    assert (tmp_path / "site/maps/dev-real-00061.json.gz").exists()
+
+
+def test_no_real_results_means_no_real_block(tmp_path):
+    write_fixture_dataset(tmp_path / "site")
+    sc = json.loads((tmp_path / "site/scorecard.json").read_text())
+    assert "real" not in sc
+
+
+def test_improvements_are_per_suite():
+    rows = [{"driver": d, "split": "dev", "density": dens, "outcome": oc, "route_completion": 1.0}
+            for d, dens, oc in (("v2", "mid", "arrived"), ("v1", "mid", "crash_vehicle"),
+                                ("v2", "real", "crash_vehicle"), ("v1", "real", "arrived"))]
+    imp = {i["suite"]: i for i in improvements(rows)}
+    assert imp["pg"]["crash"]["value"] == -1.0 and imp["real"]["crash"]["value"] == 1.0
+
+
+def test_real_scene_never_gets_generated_map_defect_flag(tmp_path):
+    from avp.frames import episode_to_json, write_gz_json
+
+    data = _data_with_real(tmp_path)
+    ep = _real_episode("v2", "arrived", scene="scene-0001", number=1)  # 픽스처 지도 결함은 개발용 시드 1
+    write_gz_json(episode_to_json(ep), data / "runs" / "v2" / f"{ep.meta.scene_id}.json.gz")
+    (data / "mapcheck").mkdir()
+    (data / "mapcheck" / "dev.json").write_text(json.dumps({"split": "dev", "seeds_checked": 100,
+                                                            "blocked": {"1": [["2X0_0_", "2X0_1_"]]}}))
+    build_site_data(data, tmp_path / "site", real_mode="full")
+    idx = json.loads((tmp_path / "site" / "index.json").read_text())
+    real = next(s for s in idx["scenes"] if s["scene_id"] == "dev-real-00001")
+    assert "map_blocked" not in real
