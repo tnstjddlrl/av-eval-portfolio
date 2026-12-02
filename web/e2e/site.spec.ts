@@ -178,6 +178,13 @@ test('글 안 링크는 강조색(브라우저 기본 파란색이 아님)', asy
   await expect(page.getByRole('navigation').getByRole('link', { name: '성적표' })).toHaveCSS('color', 'rgb(94, 102, 107)')
 })
 
+test('설명 목차에서 웹 도구 글로 이동', async ({ page }) => {
+  await page.goto('/about')
+  await page.getByRole('navigation', { name: '목차' }).getByRole('link', { name: '웹 평가 도구는 어떻게 만들었나' }).click()
+  await expect(page).toHaveURL(/#web-tool$/)
+  await expect(page.getByRole('heading', { level: 2, name: '웹 평가 도구는 어떻게 만들었나' })).toBeInViewport()
+})
+
 test('소개에 nuScenes 출처와 비승인 문구', async ({ page }) => {
   await page.goto('/about')
   await expect(page.getByText(/Motional은 이 사이트를 후원하거나 승인하지 않았습니다/)).toBeVisible()

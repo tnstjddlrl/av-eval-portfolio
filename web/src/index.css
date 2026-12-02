@@ -226,3 +226,11 @@ tbody th[scope='row'], thead th:first-child { position: sticky; left: 0; z-index
 
 /* 장면 목록 더 보기 */
 .more { margin-top: 12px; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); padding: 6px 14px; font-weight: 700; }
+
+/* 설명 목차 */
+.toc { border-top: 2px solid var(--ink); border-bottom: 1px solid #c9cdc6; padding: 8px 0 12px; margin: 0 0 24px; }
+.toc ul { columns: 2 16em; column-gap: 32px; list-style: none; padding: 0; margin: 0; }
+.toc li { margin: 0; padding: 3px 0; break-inside: avoid; }
+.about section { scroll-margin-top: 16px; }
+/* 설명 글 안의 표(마크다운)는 줄바꿈 — 성적표 같은 숫자 표의 nowrap 규칙을 따르지 않는다 */
+.about section table th, .about section table td { white-space: normal; word-break: keep-all; }

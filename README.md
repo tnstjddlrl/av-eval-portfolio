@@ -66,6 +66,9 @@ uv run pytest -q
 cd web && pnpm install
 pnpm dev                    # 실제 데이터(public/data) / FIXTURES=1 pnpm dev 는 합성 픽스처
 pnpm vitest run && pnpm exec playwright test
+pnpm build && pnpm budget   # 첫 화면 JS·CSS, 가장 큰 지연 청크 크기 예산 (CI에서도 실행)
+pnpm preview --port 4174 &  # 성능 측정: 네트워크·CPU를 조절한 로딩(FCP·LCP)·재생(fps) — 설명 글 '웹 평가 도구는 어떻게 만들었나'
+node scripts/perf.mjs load http://localhost:4174 && node scripts/perf.mjs fps http://localhost:4174
 ```
 
 ## 평가 규칙
