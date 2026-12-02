@@ -23,3 +23,22 @@ export const pedestrianEpisode = () =>
 export const oneFrameEpisode = () => episode([0], [ego(3)], [[[2, 9, 0, 0, 4.5, 1.8, 5]]])
 export const oneFrameNoOthersEpisode = () => episode([0], [ego(3)], [[]])
 export const smallMap = (): MapJson => ({ schema: 'avp.map/1', lines: [{ kind: 'edge', pts: [[0, -1.75], [30, -1.75]] }] })
+
+/** MCAP 테스트용 */
+export const headingEpisode = (h: number) => episode([0, 0.1], [ego(0, h), ego(1, h)], [[], []])
+export const crashEpisode = (): EpisodeJson => ({
+  ...episode([0, 0.1], [ego(0), ego(1)], [[[1, 6, 0, 0, 4.5, 1.8, 0]], [[1, 6, 0, 0, 4.5, 1.8, 0]]]),
+  outcome: 'crash_vehicle',
+  failure: { kind: '앞차 추돌', block: 'S' },
+})
+export const planEpisode = (): EpisodeJson => {
+  const ep = episode([0, 0.1, 0.2], [ego(0), ego(1), ego(2)], [[[1, 9, 3.5, 0, 4.5, 1.8, 5]], [[1, 9.5, 3.5, 0, 4.5, 1.8, 5]], []])
+  return { ...ep, frames: { ...ep.frames, plan: [[[0, 0], [5, 0], [10, 0]], [[1, 0], [6, 0], [11, 0]], null] } }
+}
+/** 긴 에피소드: n프레임 × 주변 차 others대 (성능 시험) */
+export function longEpisode(n: number, others: number): EpisodeJson {
+  const t = Array.from({ length: n }, (_, i) => Math.round(i) / 10)
+  const rows = (i: number): AgentRow[] => Array.from({ length: others }, (_, k) => [k, i + 10 * k, 3.5 * (k % 3), 0, 4.5, 1.85, 8])
+  const ep = episode(t, t.map((_, i) => ego(i)), t.map((_, i) => rows(i)))
+  return { ...ep, frames: { ...ep.frames, plan: t.map((_, i) => Array.from({ length: 20 }, (_, j) => [i + j, 0] as [number, number])) } }
+}
