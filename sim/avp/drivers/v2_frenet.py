@@ -43,7 +43,7 @@ class V2Frenet:
         self.rear_offset = 0.0
         self.weights = Weights(lane_change=params.lane_change, speed=params.speed)
 
-    def env_config(self) -> dict:
+    def env_config(self, real: bool = False) -> dict:
         return {}
 
     def reset(self, env) -> None:

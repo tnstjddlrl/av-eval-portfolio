@@ -18,7 +18,8 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("run", help="운전자를 평가 세트에서 실행")
     run.add_argument("--driver", required=True, choices=sorted(DRIVERS))
     run.add_argument("--split", required=True, choices=["dev", "test"])
-    run.add_argument("--density", default="low,mid,high")
+    run.add_argument("--density", default="low,mid,high", help="low,mid,high 중에서, 또는 real(nuScenes 실제 장면)")
+    run.add_argument("--real-dir", default="../data/nuscenes", help="실제 장면 목록·DB 폴더 (python -m avp real-scenes)")
     run.add_argument("--limit", type=int, default=None, help="(분할, 교통량) 조합마다 앞에서 N개 시드")
     run.add_argument("--workers", type=int, default=6)
     run.add_argument("--confirm-final", action="store_true", help="시험용 세트 실행 확인(버전 확정 때만)")
@@ -63,9 +64,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.split == "test" and not args.confirm_final:
             parser.error(TEST_GUARD)
         densities = [d.strip() for d in args.density.split(",") if d.strip()]
-        bad = [d for d in densities if d not in DENSITY]
+        real = "real" in densities
+        if real and len(densities) > 1:
+            parser.error("real은 다른 교통량과 함께 쓸 수 없습니다")
+        if args.driver == "human" and not real:
+            parser.error("human(실제 운전자)은 --density real에서만 돌릴 수 있습니다")
+        bad = [d for d in densities if d not in DENSITY and d != "real"]
         if bad:
-            parser.error(f"알 수 없는 교통량: {', '.join(bad)} (low, mid, high 중에서)")
+            parser.error(f"알 수 없는 교통량: {', '.join(bad)} (low, mid, high 중에서, 또는 real)")
         if args.v1:
             from avp.drivers.v1_lane_keep import parse_v1_params
 
@@ -73,10 +79,14 @@ def main(argv: list[str] | None = None) -> int:
                 parse_v1_params(args.v1)
             except ValueError as e:
                 parser.error(str(e))
-        from avp.runner import run_suite
+        from avp.runner import run_real_suite, run_suite
 
-        paths = run_suite(args.driver, args.split, densities, Path(args.out), workers=args.workers, limit=args.limit,
-                          driver_params=args.v1)
+        if real:
+            paths = run_real_suite(args.driver, args.split, Path(args.real_dir), Path(args.out), workers=args.workers,
+                                   limit=args.limit, driver_params=args.v1)
+        else:
+            paths = run_suite(args.driver, args.split, densities, Path(args.out), workers=args.workers,
+                              limit=args.limit, driver_params=args.v1)
         print(f"{len(paths)}개 장면 완료 → {Path(args.out) / 'runs' / args.driver}")
     elif args.cmd == "summary":
         from avp.runner import summarize

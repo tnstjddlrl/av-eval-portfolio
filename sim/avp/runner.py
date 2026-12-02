@@ -17,7 +17,8 @@ from avp.sim.mapcheck import blocked_route
 from avp.frames import Episode, EpisodeMeta, MapGeometry, episode_to_json, map_to_json, read_gz_json, write_gz_json
 from avp.metrics import episode_metrics
 from avp.sim.env import DT, HORIZON, SPLIT_SEEDS, make_env, scene_id
-from avp.sim.extract import extract_frame, extract_map, outcome_from_info, route_completion
+from avp.sim.extract import extract_frame, extract_map, is_real, outcome_from_info, route_completion
+from avp.sim.real import load_scene_list, make_real_env, real_scene_id
 
 _REPO = Path(__file__).resolve().parents[2]
 
@@ -32,18 +33,24 @@ def code_version() -> str:
         return "unknown"
 
 
-def run_episode(driver: Driver, env, split: str, density: str, seed: int) -> tuple[Episode, MapGeometry]:
-    """이미 만든 env로 한 장면을 끝까지 돌린다(최대 HORIZON+1 스텝)."""
-    env.reset(seed=seed)
+def run_episode(driver: Driver, env, split: str, density: str, seed: int, *, reset_seed: int | None = None,
+                horizon: int = HORIZON, location: str | None = None,
+                source_scene: str | None = None) -> tuple[Episode, MapGeometry]:
+    """이미 만든 env로 한 장면을 끝까지 돌린다(최대 horizon+1 스텝).
+
+    실제 장면: seed = nuScenes 장면 번호, reset_seed = DB 안의 순번, horizon = 기록 길이 − 1(기록이 끝나면 timeout).
+    """
+    env.reset(seed=seed if reset_seed is None else reset_seed)
     driver.reset(env)
-    blocked = blocked_route(env)  # 실선이 모든 차선을 가로막은 경로 조각 (지도 결함)
+    real = is_real(env)
+    blocked = () if real else blocked_route(env)  # 실선이 모든 차선을 가로막은 경로 조각 (지도 결함, 자체 생성 지도만)
     geometry = extract_map(env)
     id_map: dict[str, int] = {}
     frames = []
     act_ms: list[float] = []
     info: dict = {}
     truncated = False
-    for k in range(HORIZON + 1):
+    for k in range(horizon + 1):
         t0 = time.perf_counter()
         action, plan = driver.act(env)
         act_ms.append((time.perf_counter() - t0) * 1000.0)
@@ -60,15 +67,17 @@ def run_episode(driver: Driver, env, split: str, density: str, seed: int) -> tup
     if len(frames) >= 2:
         dh = (last.ego.heading - frames[-2].ego.heading + math.pi) % (2 * math.pi) - math.pi
         yaw_rate = dh / DT
-    lane_index = env.agent.lane.index if getattr(env.agent, "lane", None) is not None else None
+    lane_index = None if real or getattr(env.agent, "lane", None) is None else env.agent.lane.index
     end_node = lane_index[1] if lane_index else None
     failure = classify_failure(outcome, last.ego, last.others, end_node, yaw_rate,
-                               end_segment=(lane_index[0], lane_index[1]) if lane_index else None, blocked=blocked)
+                               end_segment=(lane_index[0], lane_index[1]) if lane_index else None, blocked=blocked,
+                               real=real)
     metrics = episode_metrics(frames, route_completion(env), act_ms if driver.measures_act_time else None, DT)
     meta = EpisodeMeta(
-        scene_id=scene_id(split, density, seed), split=split, density=density, seed=seed, driver=driver.name,
-        driver_version=driver.version, dt=DT, metadrive_version=importlib.metadata.version("metadrive-simulator"),
-        code_commit=code_version(),
+        scene_id=real_scene_id(split, seed) if real else scene_id(split, density, seed), split=split, density=density,
+        seed=seed, driver=driver.name, driver_version=driver.version, dt=DT,
+        metadrive_version=importlib.metadata.version("metadrive-simulator"), code_commit=code_version(),
+        location=location, source_scene=source_scene,
     )
     return Episode(meta=meta, frames=tuple(frames), outcome=outcome, metrics=metrics, failure=failure), geometry
 
@@ -100,12 +109,7 @@ def _run_chunk(job: tuple) -> list[str]:
             ep, geometry = run_episode(driver, env, split, density, seed)
         finally:
             env.close()
-        path = out_dir / "runs" / driver_name / f"{ep.meta.scene_id}.json.gz"
-        write_gz_json(episode_to_json(ep), path)
-        map_path = out_dir / "maps" / f"{ep.meta.scene_id}.json.gz"
-        if not map_path.exists():
-            write_gz_json(map_to_json(geometry), map_path)
-        written.append(str(path))
+        written.append(_write_result(out_dir, driver_name, ep, geometry))
     return written
 
 
@@ -124,6 +128,48 @@ def run_suite(driver_name: str, split: str, densities: Sequence[str], out_dir: P
     with ctx.Pool(min(workers, len(jobs)), maxtasksperchild=1) as pool:
         results = pool.map(_run_chunk, jobs, chunksize=1)
     return sorted(Path(p) for chunk in results for p in chunk)
+
+
+def _write_result(out_dir: Path, driver_name: str, ep: Episode, geometry: MapGeometry) -> str:
+    path = out_dir / "runs" / driver_name / f"{ep.meta.scene_id}.json.gz"
+    write_gz_json(episode_to_json(ep), path)
+    map_path = out_dir / "maps" / f"{ep.meta.scene_id}.json.gz"
+    if not map_path.exists():
+        write_gz_json(map_to_json(geometry), map_path)
+    return str(path)
+
+
+def _run_real_chunk(job: tuple) -> list[str]:
+    """워커 하나가 맡은 실제 장면들. 자체 생성 지도와 같은 이유로 장면마다 env를 새로 만든다."""
+    driver_name, split, entries, db, out, params = job
+    driver = make_driver(driver_name, params)
+    written = []
+    for e in entries:
+        env = make_real_env(Path(db), driver.env_config(real=True))
+        try:
+            ep, geometry = run_episode(driver, env, split, "real", e["number"], reset_seed=e["index"],
+                                       horizon=e["steps"] - 1, location=e["location"], source_scene=e["name"])
+        finally:
+            env.close()
+        written.append(_write_result(Path(out), driver_name, ep, geometry))
+    return written
+
+
+def run_real_suite(driver_name: str, split: str, real_dir: Path, out_dir: Path, workers: int = 6,
+                   limit: int | None = None, driver_params: Sequence[str] | None = None) -> list[Path]:
+    """실제 장면 세트(real_dir/<분할>/scenes.json의 포함 장면, 앞에서 limit개)를 병렬로 돌린다."""
+    listing = load_scene_list(Path(real_dir), split)
+    db = listing.get("db") or str(Path(real_dir) / split / "db")
+    entries = [s for s in listing["scenes"] if s["included"]][:limit]
+    if not entries:
+        return []
+    size = max(1, math.ceil(len(entries) / max(1, workers)))
+    params = list(driver_params or [])
+    jobs = [(driver_name, split, entries[i:i + size], db, str(out_dir), params) for i in range(0, len(entries), size)]
+    ctx = multiprocessing.get_context("spawn")
+    with ctx.Pool(min(workers, len(jobs)), maxtasksperchild=1) as pool:
+        results = pool.map(_run_real_chunk, jobs, chunksize=1)
+    return [Path(p) for chunk in results for p in chunk]
 
 
 def summarize(data_dir: Path) -> str:

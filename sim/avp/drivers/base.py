@@ -9,8 +9,8 @@ class Driver(Protocol):
     version: str
     measures_act_time: bool  # act() 시간이 실제 계획·제어 시간인지 (정책이 env.step 안에서 돌면 False)
 
-    def env_config(self) -> dict:
-        """이 운전자에게 필요한 MetaDrive 설정 (예: 내장 정책)."""
+    def env_config(self, real: bool = False) -> dict:
+        """이 운전자에게 필요한 MetaDrive 설정 (예: 내장 정책). real = 실제 장면(ScenarioEnv)."""
         ...
 
     def reset(self, env) -> None: ...

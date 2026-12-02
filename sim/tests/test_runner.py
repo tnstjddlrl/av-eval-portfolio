@@ -110,3 +110,46 @@ def test_v1_offroad_at_blocked_off_ramp_is_classified_as_map_defect(md_env):
     ep, _ = run_episode(V1LaneKeep(), md_env("dev", "low"), "dev", "low", 62)
     assert ep.outcome == "out_of_road"
     assert ep.failure == {"kind": MAP_BLOCKED, "block": "R"}
+
+
+# --- 실제 장면(nuScenes 기록 재생) ---
+def _sample_entry(name):
+    from avp.sim.real import sample_scene_list
+
+    return next(s for s in sample_scene_list()["scenes"] if s["name"] == name and s["included"])
+
+
+@pytest.mark.metadrive
+def test_real_episode_meta_and_horizon():
+    from avp.sim.real import make_real_env, sample_db
+
+    e = _sample_entry("scene-0061")
+    env = make_real_env(sample_db(), V1LaneKeep().env_config(real=True))
+    try:
+        ep, geo = run_episode(V1LaneKeep(), env, "dev", "real", e["number"], reset_seed=e["index"],
+                              horizon=e["steps"] - 1, location=e["location"], source_scene=e["name"])
+    finally:
+        env.close()
+    m = ep.meta
+    assert (m.scene_id, m.density, m.seed, m.location, m.source_scene) == \
+        ("dev-real-00061", "real", 61, "singapore-onenorth", "scene-0061")
+    assert len(ep.frames) <= e["steps"] + 1 and geo.lines
+    assert ep.failure is None or ep.failure["block"] is None
+
+
+@pytest.mark.metadrive
+def test_human_replay_arrives_and_suite_writes_only_included(tmp_path):
+    from avp.runner import run_real_suite
+    from avp.sim.real import sample_db, sample_scene_list, write_scene_list
+
+    write_scene_list(tmp_path / "nuscenes", {**sample_scene_list(), "db": str(sample_db())})
+    paths = run_real_suite("human", "dev", tmp_path / "nuscenes", tmp_path, workers=2, limit=2)
+    assert [p.name for p in paths] == ["dev-real-00061.json.gz", "dev-real-00655.json.gz"]
+    assert all(read_gz_json(p)["outcome"] == "arrived" for p in paths)
+    assert (tmp_path / "maps" / "dev-real-00061.json.gz").exists()
+
+
+def test_cli_rejects_real_mixed_with_densities():
+    r = subprocess.run([sys.executable, "-m", "avp", "run", "--driver", "v1", "--split", "dev", "--density", "low,real"],
+                       capture_output=True, text=True, cwd=SIM_DIR)
+    assert r.returncode == 2 and "real은 다른 교통량과 함께 쓸 수 없습니다" in r.stderr

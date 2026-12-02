@@ -76,3 +76,23 @@ def test_v1_default_slows_for_curves():
     from avp.drivers.v1_lane_keep import V1Params
 
     assert V1Params().a_lat_max == 2.0  # 결정 기록 0002: 개발용 세트 비교로 곡선 앞 감속을 기본으로
+
+
+def test_reference_uses_trajectory_idm_on_real_scenes():
+    from metadrive.policy.idm_policy import IDMPolicy, TrajectoryIDMPolicy
+
+    assert ReferenceIDM().env_config(real=True)["agent_policy"] is TrajectoryIDMPolicy
+    assert ReferenceIDM().env_config()["agent_policy"] is IDMPolicy
+
+
+def test_human_is_rejected_on_generated_maps():
+    from avp.drivers.human_replay import HumanReplay
+
+    with pytest.raises(ValueError, match="실제 장면에서만"):
+        HumanReplay().env_config()
+    assert DRIVERS["human"]().name == "human" and DRIVERS["human"]().measures_act_time is False
+
+
+def test_every_driver_accepts_real_flag():
+    for name in ("v1", "v2"):
+        assert DRIVERS[name]().env_config(real=True) == {}

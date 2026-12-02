@@ -45,7 +45,7 @@ class V1LaneKeep:
         self.wheelbase = 2.5
         self.rear_offset = 0.0
 
-    def env_config(self) -> dict:
+    def env_config(self, real: bool = False) -> dict:
         return {}
 
     def reset(self, env) -> None:
