@@ -46,8 +46,18 @@ test('데스크톱: 성적표·실행 기록·실패 분석 표가 오른쪽에�
 })
 
 test('시험용 장면에는 시험용 표시', async ({ page }) => {
-  await page.goto('/scenes')
+  await page.goto('/scenes?split=test')
   await expect(page.getByText('시험용 — 튜닝·학습에 사용 안 함').first()).toBeVisible()
+})
+
+test('장면 목록 필터는 장면을 열었다가 뒤로 와도 유지된다', async ({ page }) => {
+  await page.goto('/scenes')
+  await page.getByLabel('분할').selectOption('test')
+  await expect(page).toHaveURL(/split=test/)
+  await page.locator('.scene-list a').first().click()
+  await expect(page).toHaveURL(/\/scenes\/[^?]*test-/)
+  await page.goBack()
+  await expect(page.getByLabel('분할')).toHaveValue('test')
 })
 
 test('없는 장면은 한국어 오류와 다시 시도', async ({ page }) => {
