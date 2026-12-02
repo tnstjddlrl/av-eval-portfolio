@@ -77,7 +77,7 @@ function Others({ others, capacity }: { others: AgentPose[]; capacity: number })
   }, [others, tmp, palette])
   return (
     // frustumCulled=false: InstancedMesh의 경계 구는 처음 한 번만 계산되어, 차들이 처음 위치에서 멀어지면 화면 밖으로 잘못 잘린다.
-    // 물체가 수십 개뿐이라 늘 그려도 비용이 작고, 처음부터 그려지므로 셰이더도 첫 프레임에 컴파일된다(나중에 멈추지 않음).
+    // 물체가 많아야 130여 개(실제 도로 장면 최대)라 늘 그려도 비용이 작고, 처음부터 그려지므로 셰이더도 첫 프레임에 컴파일된다.
     <instancedMesh ref={ref} args={[undefined, undefined, Math.max(1, capacity)]} key={capacity} frustumCulled={false}>
       <boxGeometry args={[1, 1, 1]} />
       <meshBasicMaterial color="#ffffff" />
@@ -89,8 +89,8 @@ function Follow({ target, enabled, controls }: { target: Pose; enabled: boolean;
   const { camera, size } = useThree()
   useFrame(() => {
     if (!enabled) return
-    // 정사영 카메라에서 보이는 폭(m) = 화면 폭(px) / zoom. 그 폭의 일정 비율만큼 진행 방향 앞을 화면 가운데에 둔다.
-    const c0 = followTarget(target, size.width / camera.zoom)
+    // 정사영 카메라에서 보이는 폭·높이(m) = 화면 크기(px) / zoom. 진행 방향으로 보이는 길이의 일정 비율만큼 앞을 가운데에 둔다.
+    const c0 = followTarget(target, size.width / camera.zoom, size.height / camera.zoom)
     camera.position.set(c0.x, 100, -c0.y)
     const c = controls.current as { target?: THREE.Vector3; update?: () => void } | null
     c?.target?.set(c0.x, 0, -c0.y)

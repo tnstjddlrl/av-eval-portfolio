@@ -84,6 +84,28 @@ test.describe('휴대폰 세로 화면', () => {
       }
     }
   })
+  test('긴 실패 유형이 있어도 320px 장면 목록에 가로 스크롤 없음', async ({ page }) => {
+    // 최종 검토: 실제 데이터의 가장 긴 유형(아래 문구)이 결과 필터 선택 상자를 늘려 문서가 330px가 됐다 — 픽스처 유형은 짧아 못 잡음
+    await page.route('**/data/index.json', async (route) => {
+      const idx = await (await route.fetch()).json()
+      const s = idx.scenes.find((x: { results: Record<string, unknown> }) => x.results.v2)
+      s.results.v2 = { ...s.results.v2, outcome: 'timeout', failure: { kind: '기록이 끝날 때까지 도착 못 함(진행 느림)', block: '?' } }
+      await route.fulfill({ json: idx })
+    })
+    await page.setViewportSize({ width: 320, height: 800 })
+    await page.goto('/scenes')
+    await expect(page.locator('option', { hasText: '실패 유형: 기록이 끝날 때까지 도착 못 함(진행 느림)' })).toHaveCount(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  })
+  test('실행 기록 표를 옆으로 밀면 첫 열 머리와 본문이 함께 고정된다', async ({ page }) => {
+    // 최종 검토: '#' 머리만 고정되고 그 열의 본문(td)은 밀려 어긋났다
+    await page.goto('/runs')
+    const wrap = page.locator('.table-wrap').first()
+    await wrap.evaluate((w) => { w.scrollLeft = 150 })
+    const head = await wrap.locator('thead th').first().boundingBox()
+    const body = await wrap.locator('tbody tr').first().locator('th, td').first().boundingBox()
+    expect(Math.abs((head?.x ?? 0) - (body?.x ?? 999))).toBeLessThanOrEqual(1)
+  })
   test('성적표 첫 지표(충돌률) 열이 옆으로 밀지 않아도 보인다', async ({ page }) => {
     await page.goto('/scorecard')
     const th = page.locator('.table-wrap').first().getByRole('columnheader', { name: '충돌률' })

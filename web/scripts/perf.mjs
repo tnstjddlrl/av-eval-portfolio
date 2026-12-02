@@ -1,5 +1,5 @@
 // 로딩·재생 성능 측정 (설계 6 "로딩 성능 측정"). 네트워크·CPU를 조절한 Chromium으로 잰다.
-//   node scripts/perf.mjs load <사이트 주소>   화면별 FCP·LCP·CLS·전송량 (조건마다 3번 재서 중앙값)
+//   node scripts/perf.mjs load <사이트 주소>   화면별 FCP·LCP·CLS·전송량·3D가 뜨는 시각 (조건마다 3번 재서 중앙값)
 //   node scripts/perf.mjs fps  <사이트 주소>   재생 5초 동안 초당 프레임·프레임 간격 p95·긴 작업 합
 // 예: pnpm build && pnpm preview --port 4174 & node scripts/perf.mjs load http://localhost:4174  (4173은 e2e가 씀)
 // 결과는 측정한 컴퓨터·조건의 값이다(실제 기기·회선과 다를 수 있음).
@@ -37,7 +37,7 @@ async function load(browser) {
   const { hero } = await scenes()
   const paths = ['/', '/scorecard', '/scenes', `/scenes/${hero}`, '/failures', '/about']
   for (const p of PROFILES) {
-    console.log(`\n${p.name}\n| 화면 | FCP | LCP | CLS | 전송량 |\n|---|---|---|---|---|`)
+    console.log(`\n${p.name}\n| 화면 | FCP | LCP | CLS | 전송량 | 3D가 뜨는 시각 |\n|---|---|---|---|---|---|`)
     for (const path of paths) {
       const runs = []
       for (let i = 0; i < 3; i++) {
@@ -45,17 +45,24 @@ async function load(browser) {
         await page.addInitScript(() => {
           window.__lcp = 0
           window.__cls = 0
+          window.__canvas = 0 // 재생기 3D 캔버스가 문서에 생긴 시각 (재생기가 있는 화면만)
+          new MutationObserver(() => {
+            if (!window.__canvas && document.querySelector('.scene canvas')) window.__canvas = performance.now()
+          }).observe(document, { childList: true, subtree: true })
           new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lcp = e.startTime })
             .observe({ type: 'largest-contentful-paint', buffered: true })
           new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value })
             .observe({ type: 'layout-shift', buffered: true })
         })
         await page.goto(BASE + path, { waitUntil: 'load', timeout: 120_000 })
+        const hasPlayer = path === '/' || path.startsWith('/scenes/')
+        if (hasPlayer) await page.waitForFunction(() => window.__canvas > 0, null, { timeout: 120_000 })
         await page.waitForTimeout(3000)
         runs.push(await page.evaluate(() => ({
           fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN,
           lcp: window.__lcp,
           cls: window.__cls,
+          canvas: window.__canvas,
           kb: performance.getEntriesByType('resource').reduce((a, r) => a + r.transferSize, 0) / 1024
             + (performance.getEntriesByType('navigation')[0]?.transferSize ?? 0) / 1024,
         })))
@@ -63,7 +70,8 @@ async function load(browser) {
       }
       const m = (k) => median(runs.map((r) => r[k]))
       const shown = path.startsWith('/scenes/') ? '/scenes/<대표 장면>' : path
-      console.log(`| ${shown} | ${(m('fcp') / 1000).toFixed(2)}초 | ${(m('lcp') / 1000).toFixed(2)}초 | ${m('cls').toFixed(3)} | ${m('kb').toFixed(0)}KB |`)
+      const canvas = m('canvas') > 0 ? `${(m('canvas') / 1000).toFixed(2)}초` : '–'
+      console.log(`| ${shown} | ${(m('fcp') / 1000).toFixed(2)}초 | ${(m('lcp') / 1000).toFixed(2)}초 | ${m('cls').toFixed(3)} | ${m('kb').toFixed(0)}KB | ${canvas} |`)
     }
   }
 }

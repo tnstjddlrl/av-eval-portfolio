@@ -26,12 +26,20 @@ test('앞뒤 프레임 사이에선 사라지는 물체와 새로 나타난 물�
   expect(maxOthers(appearingAgentEpisode())).toBe(1)
 })
 
-test('카메라는 진행 방향으로 보이는 폭의 일정 비율만큼 앞을 본다', () => {
+test('카메라는 진행 방향으로 보이는 범위의 일정 비율만큼 앞을 본다', () => {
   expect(LOOKAHEAD_FRAC).toBe(0.2)
-  const east = followTarget({ x: 10, y: 5, heading: 0 }, 100)
+  // 16:9 화면, 보이는 폭 100m × 높이 56.25m
+  const east = followTarget({ x: 10, y: 5, heading: 0 }, 100, 56.25)
   expect(east.x).toBeCloseTo(30)
   expect(east.y).toBeCloseTo(5)
-  const north = followTarget({ x: 10, y: 5, heading: Math.PI / 2 }, 100)
+})
+
+test('위아래로 달릴 때는 높이 기준이라 차가 화면 가장자리에 붙지 않는다', () => {
+  // 최종 검토: 폭 기준(20m)이면 높이 56.25m 화면에서 차가 가장자리에서 약 8m(14%)로 붙는다
+  const north = followTarget({ x: 10, y: 5, heading: Math.PI / 2 }, 100, 56.25)
   expect(north.x).toBeCloseTo(10)
-  expect(north.y).toBeCloseTo(25)
+  expect(north.y).toBeCloseTo(5 + 0.2 * 56.25)
+  const diag = followTarget({ x: 0, y: 0, heading: Math.PI / 4 }, 100, 56.25)
+  const d = Math.hypot(diag.x, diag.y)
+  expect(d).toBeCloseTo(0.2 * (Math.SQRT1_2 * 100 + Math.SQRT1_2 * 56.25))
 })

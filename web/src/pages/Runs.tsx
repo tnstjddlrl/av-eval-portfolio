@@ -36,7 +36,7 @@ export default function Runs() {
                       const ds = lin.datasets[r.dataset_id]
                       return (
                         <tr key={id}>
-                          <td>{id}</td>
+                          <th scope="row">{id}</th>
                           <td className="wrap">{runDate(r)}</td>
                           <td className="wrap">{r.driver} {r.driver_version}</td>
                           <td>{SPLIT_LABEL[ss?.split ?? 'dev'] ?? ss?.split}</td>

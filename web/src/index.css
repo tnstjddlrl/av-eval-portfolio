@@ -126,8 +126,9 @@ tbody th[scope='row'], thead th:first-child { position: sticky; left: 0; z-index
 
 /* 장면 목록·장면 화면 */
 .filters { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin: 8px 0 16px; }
-.filters label { display: grid; gap: 2px; font-size: 13px; color: var(--muted); }
-.filters select { font: inherit; padding: 4px 6px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+.filters label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; font-size: 13px; color: var(--muted); min-width: 0; max-width: 100%; }
+/* 선택 상자는 가장 긴 선택지 폭으로 늘어나므로(실제 장면의 긴 실패 유형) 화면 폭 안으로 제한 */
+.filters select { font: inherit; padding: 4px 6px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); max-width: 100%; text-overflow: ellipsis; }
 .count { color: var(--muted); font-size: 14px; }
 .scene-list { list-style: none; padding: 0; margin: 0; border-top: 2px solid var(--ink); }
 .scene-list li { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 0; border-bottom: 1px solid #c9cdc6; font-size: 14px; }

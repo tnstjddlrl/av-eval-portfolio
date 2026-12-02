@@ -21,11 +21,17 @@ export function maxOthers(ep: EpisodeJson): number {
   return best
 }
 
-/** 따라가기 카메라가 진행 방향 앞을 더 보게 하는 비율 (보이는 폭 대비) */
+/** 따라가기 카메라가 진행 방향 앞을 더 보게 하는 비율 (진행 방향으로 보이는 길이 대비) */
 export const LOOKAHEAD_FRAC = 0.2
 
-/** 따라가기 카메라의 중심: 내 차에서 진행 방향으로 보이는 폭 × LOOKAHEAD_FRAC 만큼 앞 */
-export function followTarget(pose: Pose, viewWidthM: number): { x: number; y: number } {
-  const d = viewWidthM * LOOKAHEAD_FRAC
-  return { x: pose.x + Math.cos(pose.heading) * d, y: pose.y + Math.sin(pose.heading) * d }
+/**
+ * 따라가기 카메라의 중심: 내 차에서 진행 방향으로 (그 방향으로 보이는 길이 × LOOKAHEAD_FRAC)만큼 앞.
+ * 보이는 길이는 화면 사각형을 진행 방향에 투영한 값(|cos|·폭 + |sin|·높이) — 폭 기준만 쓰면 위아래로 달릴 때
+ * 16:9 화면에서 차가 뒤쪽 가장자리에 붙는다. 어느 방향이든 차는 뒤쪽 가장자리에서 보이는 길이의 30% 위치에 온다.
+ */
+export function followTarget(pose: Pose, viewWidthM: number, viewHeightM: number): { x: number; y: number } {
+  const c = Math.cos(pose.heading)
+  const s = Math.sin(pose.heading)
+  const d = (Math.abs(c) * viewWidthM + Math.abs(s) * viewHeightM) * LOOKAHEAD_FRAC
+  return { x: pose.x + c * d, y: pose.y + s * d }
 }
