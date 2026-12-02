@@ -3,7 +3,7 @@
 시뮬레이터(MetaDrive)에서 자율주행 개발 흐름을 끝까지 돌려 보고, 그것을 평가하는 도구를 만든 웹 개발자의 포트폴리오입니다.
 
 - 사이트: https://av-eval-portfolio.vercel.app
-- v1 차선 유지(Pure Pursuit + IDM + 곡선 앞 감속)와 v2 차선 변경·회피(Frenet 후보 궤적 + 비용 선택)를 MetaDrive 합성 장면 600개(개발용 300 / 시험용 300)와 **nuScenes 실제 도로 장면 264개**(개발용 129 / 시험용 135, 기록 재생)에서 평가하고, 결과를 브라우저 3D 재생·버전 비교·성적표·실패 분석·MetaDrive 실제 렌더링 영상으로 보여줍니다.
+- v1 차선 유지(Pure Pursuit + IDM + 곡선 앞 감속)와 v2 차선 변경·회피(Frenet 후보 궤적 + 비용 선택)를 MetaDrive 합성 장면 600개(개발용 300 / 시험용 300)와 **nuScenes 실제 도로 장면 264개**(개발용 129 / 시험용 135, 기록 재생)에서 평가하고, 결과를 브라우저 3D 재생·버전 비교·성적표·실패 분석·MetaDrive 실제 렌더링 영상으로 보여줍니다. 장면마다 **MCAP 파일**(Foxglove 스키마)을 브라우저에서 만들어 내려받을 수 있습니다.
 
 ## 시험용 세트 결과 (버전을 확정한 뒤 실행, 숫자로만 공개)
 
@@ -36,7 +36,7 @@
 
 ```
 sim/   Python 3.11 · MetaDrive 0.4.3 — 운전자(참고선, v1, v2), 평가 러너, 실패 자동 분류·지도 결함 검사, 지표·신뢰구간, 사이트 데이터 묶음, MetaDrive 영상, 회귀 시험
-web/   React · TypeScript · Vite · react-three-fiber — 정적 사이트(서버 없음)
+web/   React · TypeScript · Vite · react-three-fiber — 정적 사이트(서버 없음), MCAP 내보내기(@mcap/core, Foxglove 스키마)
 docs/  설계 문서, 구현 계획, 결정 기록(decisions/), 원리 자료·예상 면접 질문(gates/)
 ```
 
