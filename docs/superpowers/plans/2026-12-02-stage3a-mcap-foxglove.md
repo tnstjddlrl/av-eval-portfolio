@@ -222,7 +222,8 @@ test('만드는 중에는 누를 수 없다', async () => {
   expect(await screen.findByRole('button', { name: 'MCAP 만드는 중…' })).toBeDisabled()
   act(() => done())
   expect(await screen.findByRole('button', { name: 'MCAP 받기' })).toBeEnabled()
-})```
+})
+```
 
 - [ ] **Step 2:** `pnpm vitest run src/mcap/McapButton.test.tsx` 와 `pnpm build && pnpm exec playwright test -g MCAP` → Expected: 둘 다 FAIL(버튼 없음)
 - [ ] **Step 3: 구현.**
