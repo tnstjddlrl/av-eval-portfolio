@@ -22,6 +22,11 @@ export const REAL_OUT_OF_ROAD = '경로 이탈(기록 경로에서 4m)'
 export const REAL_TIMEOUT = '기록 종료'
 export const TEST_BADGE = '시험용 — 튜닝·학습에 사용 안 함'
 
+/** 표 행 머리에 쓰는 짧은 운전자 이름. 줄인 뜻(내 버전 아님·참고용)은 DRIVER_LEGEND로 같은 화면에 보여 준다. */
+export const SHORT_DRIVER_LABEL: Record<string, string> = { reference: '참고선 IDM', human: '실제 운전자' }
+export const shortLabel = (name: string, full?: string) => SHORT_DRIVER_LABEL[name] ?? full ?? name
+export const DRIVER_LEGEND = '참고선 IDM = MetaDrive 내장 운전자(내 버전 아님) · 실제 운전자 = nuScenes 기록 재생(참고용)'
+
 export const pct = (v: number, d = 1) => `${(v * 100).toFixed(d)}%`
 export const isFailure = (o: Outcome) => o !== 'arrived'
 

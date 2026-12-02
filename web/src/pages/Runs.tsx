@@ -37,13 +37,13 @@ export default function Runs() {
                       return (
                         <tr key={id}>
                           <td>{id}</td>
-                          <td>{runDate(r)}</td>
-                          <td>{r.driver} {r.driver_version}</td>
+                          <td className="wrap">{runDate(r)}</td>
+                          <td className="wrap">{r.driver} {r.driver_version}</td>
                           <td>{SPLIT_LABEL[ss?.split ?? 'dev'] ?? ss?.split}</td>
-                          <td>{ss?.description}</td>
+                          <td className="wrap">{ss?.description}</td>
                           <td>{c.href ? <a href={c.href}>{c.label}</a> : c.label}{c.dirty && ' (작업 중 변경 포함)'}</td>
-                          <td>{ds ? datasetLabel(ds) : ''}</td>
-                          <td>{originLabel(r.origin)}</td>
+                          <td className="wrap">{ds ? datasetLabel(ds) : ''}</td>
+                          <td className="wrap">{originLabel(r.origin)}</td>
                         </tr>
                       )
                     })}

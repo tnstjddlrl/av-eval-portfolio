@@ -1,4 +1,4 @@
-import { DENSITY_LABEL, DRIVER_ORDER, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD, REAL_TIMEOUT, SPLIT_LABEL } from '../data/labels'
+import { DENSITY_LABEL, DRIVER_LEGEND, DRIVER_ORDER, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD, REAL_TIMEOUT, shortLabel, SPLIT_LABEL } from '../data/labels'
 import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { loadIndex, loadLineage, loadScorecard } from '../data/load'
@@ -9,22 +9,25 @@ import { NuScenesSourceLine } from '../ui/Attribution'
 import { Status } from '../ui/Status'
 import { LineagePanel } from './LineagePanel'
 
+// 값 아래 줄에 95% 구간(작은 글씨) — 열 폭을 줄여 표가 화면 안에 들어오게
 const iv = (x: Interval | undefined, f: (v: number) => string) =>
   x ? (
     <>
-      {f(x.value)} <small>({f(x.lo)}~{f(x.hi)})</small>
+      {f(x.value)} <small>{f(x.lo)}~{f(x.hi)}</small>
     </>
   ) : (
     <span className="na">해당 없음</span>
   )
 const num = (d: number) => (v: number) => v.toFixed(d)
 
-function Table({ groups, labels, lineage, outOfRoad = OUTCOME_LABEL.out_of_road, timeout = OUTCOME_LABEL.timeout }: {
+function Table({ groups, labels, lineage, outOfRoad = OUTCOME_LABEL.out_of_road, timeout = OUTCOME_LABEL.timeout, showDensity = true }: {
   groups: ScoreGroup[]
   labels: Record<string, string>
   lineage: LineageJson | null
   outOfRoad?: string
   timeout?: string
+  /** 실제 장면 표는 모든 행의 교통량이 같아(실제 도로 장면) 열을 뺀다 */
+  showDensity?: boolean
 }) {
   const [open, setOpen] = useState<string | null>(null)
   return (
@@ -32,7 +35,7 @@ function Table({ groups, labels, lineage, outOfRoad = OUTCOME_LABEL.out_of_road,
       <table>
         <thead>
           <tr>
-            <th>운전자</th><th>교통량</th><th>n</th><th>충돌률</th><th>{outOfRoad}</th>
+            <th>운전자</th>{showDensity && <th>교통량</th>}<th>n</th><th>충돌률</th><th>{outOfRoad}</th>
             <th>{OUTCOME_LABEL.arrived}</th><th>{timeout}</th><th>경로 완주율</th><th>평균 속도 km/h</th>
             <th>저크(95%) m/s³</th><th>계산 시간 ms</th>
           </tr>
@@ -44,8 +47,8 @@ function Table({ groups, labels, lineage, outOfRoad = OUTCOME_LABEL.out_of_road,
             return (
             <Fragment key={key}>
             <tr className={g.density === 'all' ? 'total' : ''}>
-              <th scope="row">{labels[g.driver] ?? g.driver}</th>
-              <td>{DENSITY_LABEL[g.density]}</td>
+              <th scope="row">{shortLabel(g.driver, labels[g.driver])}</th>
+              {showDensity && <td>{DENSITY_LABEL[g.density]}</td>}
               <td>
                 <button type="button" className="lineage-toggle" aria-expanded={isOpen}
                   aria-label={`${g.n} — 이 숫자의 출처 보기`} onClick={() => setOpen(isOpen ? null : key)}>
@@ -63,7 +66,7 @@ function Table({ groups, labels, lineage, outOfRoad = OUTCOME_LABEL.out_of_road,
             </tr>
             {isOpen && (
               <tr className="lineage-row">
-                <td colSpan={11}>
+                <td colSpan={showDensity ? 11 : 10}>
                   <LineagePanel lineage={lineage} driver={g.driver} split={g.split} density={g.density} />
                 </td>
               </tr>
@@ -105,7 +108,7 @@ function RealSection({ split, groups, labels, real, lineage }: {
         </p>
       )}
       <Table groups={[...groups].sort((a, b) => order(a.driver) - order(b.driver))} labels={labels} lineage={lineage}
-        outOfRoad={REAL_OUT_OF_ROAD} timeout={REAL_TIMEOUT} />
+        outOfRoad={REAL_OUT_OF_ROAD} timeout={REAL_TIMEOUT} showDensity={false} />
       <NuScenesSourceLine />
     </section>
   )
@@ -126,6 +129,7 @@ export default function Scorecard() {
               {t('scorecard.note')} 장면 수(n)를 누르면 그 숫자가 어느 실행·코드·데이터에서 나왔는지 펼쳐집니다 ·{' '}
               <Link to="/runs">실행 기록 전체 보기</Link>
             </p>
+            <p className="note" data-testid="driver-legend">{DRIVER_LEGEND}</p>
             {splits.map((s) => {
               const groups = sc.groups.filter((g) => g.split === s && g.density !== 'real')
               const realGroups = sc.groups.filter((g) => g.split === s && g.density === 'real')

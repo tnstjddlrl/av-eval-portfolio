@@ -27,10 +27,22 @@ test('장면을 열고 재생하면 시간이 흐른다', async ({ page }) => {
   await expect.poll(async () => Number(await page.getByTestId('time').getAttribute('data-t'))).toBeGreaterThan(0.2)
 })
 
-test('성적표에 참고선과 v1이 있다', async ({ page }) => {
+test('성적표에 참고선과 v1이 있다 — 짧은 이름과 범례', async ({ page }) => {
   await page.goto('/scorecard')
-  await expect(page.getByText('참고선 (MetaDrive 내장 IDM · 내 버전 아님)').first()).toBeVisible()
+  await expect(page.getByRole('rowheader', { name: '참고선 IDM' }).first()).toBeVisible()
   await expect(page.getByText('v1 차선 유지').first()).toBeVisible()
+  await expect(page.getByTestId('driver-legend')).toContainText('내 버전 아님')
+})
+
+test('데스크톱: 성적표·실행 기록·실패 분석 표가 오른쪽에서 잘리지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  for (const path of ['/scorecard', '/runs', '/failures']) {
+    await page.goto(path)
+    await page.waitForLoadState('networkidle')
+    const cut = await page.evaluate(() =>
+      [...document.querySelectorAll('.table-wrap')].filter((w) => w.scrollWidth > w.clientWidth + 1).length)
+    expect(cut, path).toBe(0)
+  }
 })
 
 test('시험용 장면에는 시험용 표시', async ({ page }) => {
@@ -46,12 +58,21 @@ test('없는 장면은 한국어 오류와 다시 시도', async ({ page }) => {
 
 test.describe('휴대폰 세로 화면', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
-  test('가로 스크롤 없음', async ({ page }) => {
-    for (const path of ['/', '/scorecard', '/scenes', '/failures', '/about', `/scenes/${await heroId(page)}?driver=v1`]) {
-      await page.goto(path)
-      await page.waitForLoadState('networkidle')
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path).toBe(true)
+  test('가로 스크롤 없음 (390px·320px)', async ({ page }) => {
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      for (const path of ['/', '/scorecard', '/scenes', '/failures', '/about', '/runs', `/scenes/${await heroId(page)}?driver=v1`]) {
+        await page.goto(path)
+        await page.waitForLoadState('networkidle')
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width} ${path}`).toBe(true)
+      }
     }
+  })
+  test('성적표 첫 지표(충돌률) 열이 옆으로 밀지 않아도 보인다', async ({ page }) => {
+    await page.goto('/scorecard')
+    const th = page.locator('.table-wrap').first().getByRole('columnheader', { name: '충돌률' })
+    const box = await th.boundingBox()
+    expect(box && box.x + box.width).toBeLessThanOrEqual(390)
   })
   test('실패 분석의 도구 호출 기록을 펼쳐도 가로 스크롤 없음', async ({ page }) => {
     const res = await page.request.get('/data/analysis.json')
@@ -102,7 +123,8 @@ test('지도 결함 장면에는 안내가 붙는다', async ({ page }) => {
 test('성적표에 실제 도로 장면 표와 실제 운전자', async ({ page }) => {
   await page.goto('/scorecard')
   await expect(page.getByRole('heading', { name: /실제 도로 장면/ }).first()).toBeVisible()
-  await expect(page.getByText('실제 운전자 (nuScenes 기록 재생 · 참고용)').first()).toBeVisible()
+  await expect(page.getByRole('rowheader', { name: '실제 운전자' }).first()).toBeVisible()
+  await expect(page.getByTestId('driver-legend')).toContainText('nuScenes 기록 재생(참고용)')
 })
 
 test('실제 장면 재생: 위치·출처 표기와 물체 범례', async ({ page }) => {
