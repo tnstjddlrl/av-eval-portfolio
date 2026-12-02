@@ -98,8 +98,12 @@ test('성적표에 실제 도로 장면 표와 실제 운전자', async ({ page 
 })
 
 test('실제 장면 재생: 위치·출처 표기와 물체 범례', async ({ page }) => {
-  await page.goto('/scenes/fixture-dev-real-00001')
-  await expect(page.getByText(/싱가포르 원노스/)).toBeVisible()
+  // 픽스처에는 합성 실제 장면이 있고, 운영 묶음은 숫자만 공개(재생 없음)라 건너뛴다
+  const idx = await (await page.request.get('/data/index.json')).json()
+  const scene = idx.scenes.find((s: { density: string }) => s.density === 'real')
+  test.skip(!scene, '공개 묶음에 실제 장면 재생이 없음(nuScenes 숫자만 공개)')
+  await page.goto(`/scenes/${scene.scene_id}`)
+  await expect(page.getByText(/실제 도로 장면 · .+ · nuScenes /)).toBeVisible()
   await expect(page.getByText(/CC BY-NC-SA 4.0/)).toBeVisible()
   await expect(page.getByLabel('주변 물체 범례')).toBeVisible()
 })
