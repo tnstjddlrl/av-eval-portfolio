@@ -8,7 +8,19 @@ export const OUTCOME_LABEL: Record<Outcome, string> = {
   timeout: '시간 초과',
 }
 export const SPLIT_LABEL: Record<Split, string> = { dev: '개발용', test: '시험용' }
-export const DENSITY_LABEL: Record<Density | 'all', string> = { low: '낮음', mid: '중간', high: '높음', all: '전체' }
+export const DENSITY_LABEL: Record<Density | 'all', string> = { low: '낮음', mid: '중간', high: '높음', real: '실제 도로 장면', all: '전체' }
+/** nuScenes 지도 이름 */
+export const LOCATION_LABEL: Record<string, string> = {
+  'boston-seaport': '보스턴 시포트',
+  'singapore-onenorth': '싱가포르 원노스',
+  'singapore-queenstown': '싱가포르 퀸스타운',
+  'singapore-hollandvillage': '싱가포르 홀랜드빌리지',
+}
+/** 실제 장면의 이탈 기준: 기록 경로에서 옆으로 4m 넘게 벗어남 (MetaDrive 기본 규칙) */
+export const REAL_OUT_OF_ROAD = '경로 이탈(기록 경로에서 4m)'
+/** nuScenes 출처 표기 (사이트 여러 곳에 같은 문구) */
+export const NUSCENES_ATTRIBUTION =
+  '실제 도로 장면: nuScenes (Motional AD Inc.), CC BY-NC-SA 4.0. 이 사이트의 실제 장면 결과는 nuScenes를 가공한 것이며 같은 라이선스를 따릅니다. Motional은 이 사이트를 후원하거나 승인하지 않았습니다.'
 export const TEST_BADGE = '시험용 — 튜닝·학습에 사용 안 함'
 
 export const pct = (v: number, d = 1) => `${(v * 100).toFixed(d)}%`
@@ -17,8 +29,10 @@ export const isFailure = (o: Outcome) => o !== 'arrived'
 
 /** 대표 장면·첫 화면 숫자의 기준이 되는 최신 내 버전 (sim/avp/publish.py LATEST와 같음) */
 export const LATEST = 'v2'
-/** 운전자 선택 기본 순서: 최신 내 버전 → 이전 버전 → 참고선 */
-export const DRIVER_ORDER = ['v2', 'v1', 'reference']
+/** 운전자 선택 기본 순서: 최신 내 버전 → 이전 버전 → 참고선 → 실제 운전자(실제 장면만) */
+export const DRIVER_ORDER = ['v2', 'v1', 'reference', 'human']
+/** 내 버전이 아닌 운전자 */
+const NOT_MINE = new Set(['reference', 'human'])
 
 /** MetaDrive 지도 블록 기호 (sim/avp/failure.py BLOCK_LABEL과 같음) */
 export const BLOCK_LABEL: Record<string, string> = {
@@ -29,15 +43,19 @@ export const BLOCK_LABEL: Record<string, string> = {
 
 export const pp = (v: number) => `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%p`
 
-/** 첫 화면 숫자용: 최신 버전 그룹(없으면 이전 버전), 시험용 우선 */
-export function latestGroup(sc: ScorecardJson): ScoreGroup | undefined {
-  for (const d of DRIVER_ORDER.filter((x) => x !== 'reference')) {
-    const gs = sc.groups.filter((g) => g.driver === d && g.density === 'all')
+function latestOf(sc: ScorecardJson, density: 'all' | 'real'): ScoreGroup | undefined {
+  for (const d of DRIVER_ORDER.filter((x) => !NOT_MINE.has(x))) {
+    const gs = sc.groups.filter((g) => g.driver === d && g.density === density)
     const g = gs.find((x) => x.split === 'test') ?? gs.find((x) => x.split === 'dev')
     if (g) return g
   }
   return undefined
 }
+
+/** 첫 화면 숫자용: 최신 버전 그룹(없으면 이전 버전), 시험용 우선 — 자체 생성 지도 전체 */
+export const latestGroup = (sc: ScorecardJson) => latestOf(sc, 'all')
+/** 같은 규칙으로 실제 도로 장면(nuScenes) 그룹 */
+export const latestRealGroup = (sc: ScorecardJson) => latestOf(sc, 'real')
 
 /** MetaDrive 영상 설명: 지도 결함 장면이면 그 사실을 붙인다(운전자 실패로 오해하지 않게) */
 export function clipCaption(reason: string, scene: { map_blocked?: boolean } | undefined): string {

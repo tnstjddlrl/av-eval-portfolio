@@ -1,4 +1,7 @@
-"""웹 테스트용 합성 데이터(MetaDrive 불필요). 장면 id는 'fixture-'로 시작해 실제 결과와 섞이지 않는다."""
+"""웹 테스트용 합성 데이터(MetaDrive 불필요). 장면 id는 'fixture-'로 시작해 실제 결과와 섞이지 않는다.
+
+실제 장면 픽스처(fixture-dev-real-*)도 손으로 만든 합성 데이터이며 nuScenes 가공물이 아니다.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -26,7 +29,7 @@ def _road_map(length: float) -> MapGeometry:
     return MapGeometry(lines=(Line("edge", edge_r), Line("broken", lane_div), Line("edge", edge_l)))
 
 
-def _episode(scene_id, split, density, seed, driver, n, n_others, outcome) -> Episode:
+def _episode(scene_id, split, density, seed, driver, n, n_others, outcome, real: bool = False) -> Episode:
     frames = []
     for i in range(n):
         t = i * DT
@@ -35,19 +38,24 @@ def _episode(scene_id, split, density, seed, driver, n, n_others, outcome) -> Ep
         ego = Ego(x=x, y=y, heading=0.1 * math.cos(t / 3.0), speed=v, steer=0.05 * math.cos(t), throttle=0.1)
         others = tuple(Agent(id=k, x=20.0 + 15.0 * k + 8.0 * t, y=3.5 * (k % 2), heading=0.0, length=4.5, width=1.85,
                              speed=8.0) for k in range(n_others))
+        if real:  # 길을 건너는 보행자 하나와 길가의 콘 하나
+            others += (Agent(id=90, x=30.0, y=-3.0 + 0.8 * t, heading=1.57, length=0.7, width=0.7, speed=0.8,
+                             kind="pedestrian"),
+                       Agent(id=91, x=12.0, y=-2.5, heading=0.0, length=0.8, width=0.8, speed=0.0, kind="object"))
         plan = None if driver == "reference" else tuple((x + j, y) for j in range(20))
         frames.append(Frame(t=t, ego=ego, others=others, plan=plan))
     rc = 1.0 if outcome == "arrived" else 0.05
     act = None if driver == "reference" else [1.0] * n
     meta = EpisodeMeta(scene_id=scene_id, split=split, density=density, seed=seed, driver=driver,
                        driver_version=DRIVER_VERSION[driver], dt=DT,
-                       metadrive_version="0.4.3", code_commit="fixture")
-    failure = classify_failure(outcome, frames[-1].ego, frames[-1].others, "2X0_0_", 0.0)
+                       metadrive_version="0.4.3", code_commit="fixture",
+                       location="singapore-onenorth" if real else None, source_scene="fixture-scene" if real else None)
+    failure = classify_failure(outcome, frames[-1].ego, frames[-1].others, None if real else "2X0_0_", 0.0, real=real)
     return Episode(meta=meta, frames=tuple(frames), outcome=outcome, metrics=episode_metrics(frames, rc, act, DT),
                    failure=failure)
 
 
-DRIVER_VERSION = {"reference": "metadrive-0.4.3-idm", "v1": "1.0.0", "v2": "1.0.0-dev"}
+DRIVER_VERSION = {"reference": "metadrive-0.4.3-idm", "v1": "1.0.0", "v2": "1.0.0-dev", "human": "nuscenes-log"}
 SCENES = [
     # (scene_id, split, density, seed, 프레임 수, 주변 차 수, {운전자: 결과}) — 결과가 없는 운전자는 그 장면을 돌리지 않음
     ("fixture-dev-low-00000", "dev", "low", 0, 120, 0, {"reference": "arrived", "v1": "arrived"}),  # v2 없음
@@ -55,6 +63,11 @@ SCENES = [
      {"reference": "crash_vehicle", "v1": "crash_vehicle", "v2": "crash_vehicle"}),
     ("fixture-test-mid-00002", "test", "mid", 2, 150, 3,
      {"reference": "arrived", "v1": "crash_vehicle", "v2": "arrived"}),
+]
+
+REAL_SCENES = [
+    # (scene_id, split, nuScenes 번호 자리, 프레임 수, {운전자: 결과}) — 합성 데이터
+    ("fixture-dev-real-00001", "dev", 1, 80, {"human": "arrived", "v2": "crash_vehicle"}),
 ]
 
 
@@ -66,6 +79,16 @@ def write_fixture_dataset(out_dir: Path) -> None:
                 ep = _episode(sid, split, density, seed, driver, n, n_others, outcome)
                 write_gz_json(episode_to_json(ep), data / "runs" / driver / f"{sid}.json.gz")
             write_gz_json(map_to_json(_road_map(max(30.0, n * DT * 10.0 + 20.0))), data / "maps" / f"{sid}.json.gz")
+        for sid, split, number, n, outcomes in REAL_SCENES:
+            for driver, outcome in outcomes.items():
+                ep = _episode(sid, split, "real", number, driver, n, 1, outcome, real=True)
+                write_gz_json(episode_to_json(ep), data / "runs" / driver / f"{sid}.json.gz")
+            write_gz_json(map_to_json(_road_map(n * DT * 10.0 + 20.0)), data / "maps" / f"{sid}.json.gz")
+        (data / "nuscenes" / "dev").mkdir(parents=True)
+        (data / "nuscenes" / "dev" / "scenes.json").write_text(json.dumps(
+            {"split": "dev", "db": "fixture", "min_path_m": 20.0,
+             "scenes": [{"name": "fixture-scene", "included": True}, {"name": "fixture-static", "included": False}]}),
+            "utf-8")
         (data / "mapcheck").mkdir(parents=True, exist_ok=True)  # 개발용 시드 1 지도가 막힘(지도 결함)
         (data / "mapcheck" / "dev.json").write_text(json.dumps(
             {"split": "dev", "seeds_checked": 100, "blocked": {"1": [["2X0_0_", "2X0_1_"]]}}), "utf-8")
@@ -80,4 +103,4 @@ def write_fixture_dataset(out_dir: Path) -> None:
             (data / "clips" / "clips.json").write_text(json.dumps(
                 [{"driver": "v2", "scene_id": "fixture-test-mid-00002", "reason": "대표 장면", "episode_sha256": sha}],
                 ensure_ascii=False))
-        build_site_data(data, Path(out_dir))
+        build_site_data(data, Path(out_dir), real_mode="full")  # 웹 테스트가 실제 장면 재생 화면도 확인하도록

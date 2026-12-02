@@ -1,7 +1,7 @@
 import limitations from '../content/ko/limitations.md?raw'
-import { clipCaption, DRIVER_ORDER, latestGroup, pct, pp, SPLIT_LABEL } from '../data/labels'
+import { clipCaption, DRIVER_ORDER, latestGroup, latestRealGroup, pct, pp, SPLIT_LABEL } from '../data/labels'
 import { dataBase, loadEpisode, loadIndex, loadMap, loadScorecard } from '../data/load'
-import type { IndexJson, ScorecardJson } from '../data/types'
+import type { IndexJson, ScoreGroup, ScorecardJson } from '../data/types'
 import { useData } from '../data/useData'
 import { t } from '../i18n'
 import { Player } from '../player/Player'
@@ -17,33 +17,56 @@ function HeroPlayer({ sceneId, split, driver, label }: { sceneId: string; split:
   )
 }
 
+/** 실제 도로 장면(nuScenes) 충돌률 칸 — 실제 장면 결과가 있을 때 둘째 칸 */
+function RealNumber({ g, sc, labels }: { g: ScoreGroup; sc: ScorecardJson; labels: Record<string, string> }) {
+  const imp = (sc.improvements ?? []).find((i) => i.driver === g.driver && i.split === g.split && i.suite === 'real')
+  const rc = g.means.route_completion
+  return (
+    <div className="num" data-testid="key-number">
+      <b>{pct(g.rates.crash.value)}</b>
+      <span className="k">{t('home.realCrash')}</span>
+      <span className="d">
+        {labels[g.driver] ?? g.driver} · nuScenes {SPLIT_LABEL[g.split]} 장면 {g.n}개 · 95% 구간{' '}
+        {pct(g.rates.crash.lo, 0)}~{pct(g.rates.crash.hi, 0)}
+        {rc && ` · 경로 진행률 ${pct(rc.value)}`}
+        {imp && ` · ${imp.previous} 대비 ${pp(imp.crash.value)}`}
+      </span>
+    </div>
+  )
+}
+
 function KeyNumbers({ sc, labels }: { sc: ScorecardJson; labels: Record<string, string> }) {
   const g = latestGroup(sc)
+  const real = latestRealGroup(sc)
   const limitLine = limitations.split('\n')[0]
   if (!g) return null
   const basis = `${labels[g.driver] ?? g.driver} · ${g.split === 'test' ? `시험용 장면 ${g.n}개` : `${t('home.devBasis')} · ${g.n}개`}`
-  const imp = (sc.improvements ?? []).find((i) => i.driver === g.driver && i.split === g.split)
+  const imp = (sc.improvements ?? []).find((i) => i.driver === g.driver && i.split === g.split && (i.suite ?? 'pg') === 'pg')
   const blocked = sc.map_blocked?.[g.split]
   const rc = g.means.route_completion
+  const blockedNote = blocked && blocked.scenes > 0 ? ` · 지도 결함으로 통과할 수 없는 ${blocked.scenes}장면 포함` : ''
   return (
     <section className="key-numbers" aria-label="핵심 숫자">
       <div className="num" data-testid="key-number">
         <b>{pct(g.rates.crash.value)}</b>
-        <span className="k">{t('home.crash')}</span>
+        <span className="k">{real ? t('home.pgCrash') : t('home.crash')}</span>
         <span className="d">
           {basis} · 95% 구간 {pct(g.rates.crash.lo, 0)}~{pct(g.rates.crash.hi, 0)}
           {imp && ` · ${imp.previous} 대비 ${pp(imp.crash.value)}`}
+          {real && rc && ` · 완주율 ${pct(rc.value)}${blockedNote}`}
         </span>
       </div>
+      {real ? <RealNumber g={real} sc={sc} labels={labels} /> : (
       <div className="num" data-testid="key-number">
         <b>{rc ? pct(rc.value) : '–'}</b>
         <span className="k">{t('home.completion')}</span>
         <span className="d">
           평균{rc ? ` · 95% 구간 ${pct(rc.lo, 0)}~${pct(rc.hi, 0)}` : ''}
           {imp && ` · ${imp.previous} 대비 ${pp(imp.route_completion.value)}`}
-          {blocked && blocked.scenes > 0 && ` · 지도 결함으로 통과할 수 없는 ${blocked.scenes}장면 포함`}
+          {blockedNote}
         </span>
       </div>
+      )}
       <div className="num limit" data-testid="key-number">
         <span className="k">{t('home.limit')}</span>
         <span className="d">{limitLine}</span>

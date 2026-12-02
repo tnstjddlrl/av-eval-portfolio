@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { DENSITY_LABEL, DRIVER_ORDER, isFailure, OUTCOME_LABEL, pct, SPLIT_LABEL, TEST_BADGE } from '../data/labels'
+import { DENSITY_LABEL, DRIVER_ORDER, isFailure, LOCATION_LABEL, OUTCOME_LABEL, pct, SPLIT_LABEL, TEST_BADGE } from '../data/labels'
 import { loadIndex } from '../data/load'
 import type { Outcome } from '../data/types'
 import { useData } from '../data/useData'
@@ -31,7 +31,8 @@ function SceneList({
   set: { setSplit: (v: string) => void; setDensity: (v: string) => void; setOutcome: (v: string) => void }
 }) {
   const names = index.drivers.map((d) => d.name)
-  const driver = DRIVER_ORDER.find((d) => d !== 'reference' && names.includes(d)) ?? names[0]
+  const driver = DRIVER_ORDER.find((d) => d !== 'reference' && d !== 'human' && names.includes(d)) ?? names[0]
+  const hasReal = index.scenes.some((s) => s.density === 'real')
   const rows = useMemo(
     () =>
       index.scenes.filter(
@@ -65,6 +66,7 @@ function SceneList({
             {(['low', 'mid', 'high'] as const).map((d) => (
               <option key={d} value={d}>{DENSITY_LABEL[d]}</option>
             ))}
+            {hasReal && <option value="real">{DENSITY_LABEL.real}</option>}
           </select>
         </label>
         <label>
@@ -88,7 +90,12 @@ function SceneList({
           return (
             <li key={s.scene_id}>
               <Link to={`/scenes/${s.scene_id}?driver=${d}`}>{s.scene_id}</Link>
-              <span>{SPLIT_LABEL[s.split]} · 교통량 {DENSITY_LABEL[s.density]}</span>
+              <span>
+                {SPLIT_LABEL[s.split]} ·{' '}
+                {s.density === 'real'
+                  ? `${DENSITY_LABEL.real} · ${LOCATION_LABEL[s.location ?? ''] ?? s.location ?? ''}`
+                  : `교통량 ${DENSITY_LABEL[s.density]}`}
+              </span>
               {r && (
                 <span className={isFailure(r.outcome) ? 'bad' : 'ok'}>
                   {isFailure(r.outcome) ? '✕' : '✓'} {d} {r.failure?.kind ?? OUTCOME_LABEL[r.outcome]} · 완주 {pct(r.route_completion, 0)}

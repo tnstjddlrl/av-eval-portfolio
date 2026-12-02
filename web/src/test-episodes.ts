@@ -17,6 +17,9 @@ export const twoFrameEpisode = ({ x0, x1, dt }: { x0: number; x1: number; dt: nu
 export const thinnedEpisode = () =>
   episode([0, 0.1, 0.2], [ego(0), ego(1), ego(2)], [[[1, 0, 0, 0, 4.5, 1.8, 5]], null, [[1, 2, 0, 0, 4.5, 1.8, 5]]])
 export const appearingAgentEpisode = () => episode([0, 0.1], [ego(0), ego(1)], [[], [[7, 5, 0, 0, 4.5, 1.8, 5]]])
+/** 실제 장면: 보행자(종류 코드 1)가 솎인 프레임을 사이에 두고 움직임 */
+export const pedestrianEpisode = () =>
+  episode([0, 0.1, 0.2], [ego(0), ego(1), ego(2)], [[[1, 0, 0, 0, 0.7, 0.7, 1, 1]], null, [[1, 2, 0, 0, 0.7, 0.7, 1, 1]]])
 export const oneFrameEpisode = () => episode([0], [ego(3)], [[[2, 9, 0, 0, 4.5, 1.8, 5]]])
 export const oneFrameNoOthersEpisode = () => episode([0], [ego(3)], [[]])
 export const smallMap = (): MapJson => ({ schema: 'avp.map/1', lines: [{ kind: 'edge', pts: [[0, -1.75], [30, -1.75]] }] })

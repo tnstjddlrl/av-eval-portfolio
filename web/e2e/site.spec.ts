@@ -28,7 +28,7 @@ test('장면을 열고 재생하면 시간이 흐른다', async ({ page }) => {
 
 test('성적표에 참고선과 v1이 있다', async ({ page }) => {
   await page.goto('/scorecard')
-  await expect(page.getByText('참고선 (MetaDrive 내장 IDM, 내 버전 아님)').first()).toBeVisible()
+  await expect(page.getByText('참고선 (MetaDrive 내장 IDM · 내 버전 아님)').first()).toBeVisible()
   await expect(page.getByText('v1 차선 유지').first()).toBeVisible()
 })
 
@@ -62,7 +62,8 @@ test.describe('휴대폰 세로 화면', () => {
 test('실패 분석 페이지: 개발용 안내와 유형·위치 표', async ({ page }) => {
   await page.goto('/failures')
   await expect(page.getByText('실패 분석은 개발용 세트에서만 합니다')).toBeVisible()
-  await expect(page.getByRole('table')).toBeVisible()
+  await expect(page.getByRole('table').first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: '실제 도로 장면 (개발용)' })).toBeVisible()
 })
 
 test('버전 비교: 범례에 두 운전자', async ({ page }) => {
@@ -88,4 +89,22 @@ test('지도 결함 장면에는 안내가 붙는다', async ({ page }) => {
   await expect(page.getByRole('note').filter({ hasText: '지도 결함' })).toBeVisible()
   await page.goto('/failures')
   await expect(page.getByText(/개발용 지도 \d+개\(\d+장면\)/)).toBeVisible()
+})
+
+test('성적표에 실제 도로 장면 표와 실제 운전자', async ({ page }) => {
+  await page.goto('/scorecard')
+  await expect(page.getByRole('heading', { name: /실제 도로 장면/ }).first()).toBeVisible()
+  await expect(page.getByText('실제 운전자 (nuScenes 기록 재생 · 참고용)').first()).toBeVisible()
+})
+
+test('실제 장면 재생: 위치·출처 표기와 물체 범례', async ({ page }) => {
+  await page.goto('/scenes/fixture-dev-real-00001')
+  await expect(page.getByText(/싱가포르 원노스/)).toBeVisible()
+  await expect(page.getByText(/CC BY-NC-SA 4.0/)).toBeVisible()
+  await expect(page.getByLabel('주변 물체 범례')).toBeVisible()
+})
+
+test('소개에 nuScenes 출처와 비승인 문구', async ({ page }) => {
+  await page.goto('/about')
+  await expect(page.getByText(/Motional은 이 사이트를 후원하거나 승인하지 않았습니다/)).toBeVisible()
 })

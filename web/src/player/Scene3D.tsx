@@ -46,6 +46,11 @@ function Others({ others }: { others: AgentPose[] }) {
   const ref = useRef<THREE.InstancedMesh>(null)
   const max = Math.max(1, others.length)
   const tmp = useMemo(() => new THREE.Object3D(), [])
+  // 종류 코드별 색: 0 차량, 1 보행자·2 자전거, 3 정지 물체 (실제 장면에만 차량 아닌 물체가 있음)
+  const palette = useMemo(() => {
+    const person = new THREE.Color(cssVar('--person', '#0b4f4a'))
+    return [new THREE.Color(cssVar('--vehicle', '#8d8d87')), person, person, new THREE.Color(cssVar('--object', '#3f3f3a'))]
+  }, [])
   useLayoutEffect(() => {
     const m = ref.current
     if (!m) return
@@ -55,14 +60,16 @@ function Others({ others }: { others: AgentPose[] }) {
       tmp.scale.set(o.length, 1, o.width)
       tmp.updateMatrix()
       m.setMatrixAt(i, tmp.matrix)
+      m.setColorAt(i, palette[o.kind] ?? palette[0])
     })
     m.count = others.length
     m.instanceMatrix.needsUpdate = true
-  }, [others, tmp])
+    if (m.instanceColor) m.instanceColor.needsUpdate = true
+  }, [others, tmp, palette])
   return (
     <instancedMesh ref={ref} args={[undefined, undefined, max]} key={max}>
       <boxGeometry args={[1, 1, 1]} />
-      <meshBasicMaterial color={cssVar('--vehicle', '#8d8d87')} />
+      <meshBasicMaterial color="#ffffff" />
     </instancedMesh>
   )
 }

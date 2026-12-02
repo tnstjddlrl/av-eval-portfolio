@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { appearingAgentEpisode, oneFrameEpisode, thinnedEpisode, twoFrameEpisode } from '../test-episodes'
+import { appearingAgentEpisode, oneFrameEpisode, pedestrianEpisode, thinnedEpisode, twoFrameEpisode } from '../test-episodes'
 import { lerpAngle, poseAt } from './pose'
 
 test('lerpAngle은 π를 건너는 최단 방향', () => {
@@ -36,4 +36,10 @@ test('프레임 1개 에피소드도 위치를 준다', () => {
   expect(p.frameIndex).toBe(0)
   expect(p.ego.x).toBeCloseTo(3)
   expect(p.others).toHaveLength(1)
+})
+
+test('주변 물체 종류 코드를 보간 뒤에도 유지한다 (차량은 0)', () => {
+  expect(poseAt(pedestrianEpisode(), 0.1).others[0].kind).toBe(1)
+  expect(poseAt(pedestrianEpisode(), 0.0).others[0].kind).toBe(1)
+  expect(poseAt(thinnedEpisode(), 0.1).others[0].kind).toBe(0)
 })

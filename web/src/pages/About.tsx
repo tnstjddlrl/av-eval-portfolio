@@ -1,8 +1,10 @@
 import aiDisclosure from '../content/ko/ai-disclosure.md?raw'
 import evaluation from '../content/ko/evaluation-method.md?raw'
 import limitations from '../content/ko/limitations.md?raw'
+import realScenes from '../content/ko/real-scenes.md?raw'
 import v1 from '../content/ko/v1-lane-keeping.md?raw'
 import v2 from '../content/ko/v2-frenet.md?raw'
+import { NUSCENES_ATTRIBUTION } from '../data/labels'
 import { t } from '../i18n'
 import { Markdown } from '../ui/Markdown'
 
@@ -23,6 +25,10 @@ export default function About() {
         <Markdown source={evaluation} />
       </section>
       <section>
+        <h2>실제 도로 장면 평가</h2>
+        <Markdown source={realScenes} />
+      </section>
+      <section>
         <h2>알려진 한계</h2>
         <Markdown source={limitations} />
       </section>
@@ -38,6 +44,14 @@ export default function About() {
           ))}
         </ul>
         <p className="note">저장소의 docs/decisions/ 에 전문이 있습니다.</p>
+      </section>
+      <section>
+        <h2>데이터 출처</h2>
+        <p>{NUSCENES_ATTRIBUTION}</p>
+        <p className="note">
+          Caesar et al., &ldquo;nuScenes: A multimodal dataset for autonomous driving&rdquo;, CVPR 2020. 시뮬레이터는 MetaDrive
+          0.4.3, 변환은 ScenarioNet.
+        </p>
       </section>
       <section>
         <h2>저장소</h2>

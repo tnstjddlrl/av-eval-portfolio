@@ -1,19 +1,38 @@
 import { useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
-import { BLOCK_LABEL, DENSITY_LABEL, DRIVER_ORDER, isFailure, OUTCOME_LABEL, pct, SPLIT_LABEL, TEST_BADGE } from '../data/labels'
+import {
+  BLOCK_LABEL, DENSITY_LABEL, DRIVER_ORDER, isFailure, LOCATION_LABEL, NUSCENES_ATTRIBUTION, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD,
+  SPLIT_LABEL, TEST_BADGE,
+} from '../data/labels'
 import { dataBase, DataLoadError, loadEpisode, loadIndex, loadMap } from '../data/load'
-import type { SceneResult } from '../data/types'
+import type { EpisodeJson, SceneResult } from '../data/types'
 import { useData } from '../data/useData'
 import { t } from '../i18n'
 import { Player } from '../player/Player'
 import { Status } from '../ui/Status'
 
-function ResultLine({ label, r }: { label: string; r: SceneResult }) {
+function ResultLine({ label, r, real }: { label: string; r: SceneResult; real: boolean }) {
+  const outcome = real && r.outcome === 'out_of_road' ? REAL_OUT_OF_ROAD : OUTCOME_LABEL[r.outcome]
+  const where = r.failure?.block ? ` · ${BLOCK_LABEL[r.failure.block] ?? r.failure.block}` : ''
   return (
     <p className={`result ${isFailure(r.outcome) ? 'bad' : 'ok'}`}>
-      {isFailure(r.outcome) ? '✕' : '✓'} {label}: {OUTCOME_LABEL[r.outcome]}
-      {r.failure && ` · ${r.failure.kind} · ${BLOCK_LABEL[r.failure.block] ?? r.failure.block}`} · 경로 완주율{' '}
+      {isFailure(r.outcome) ? '✕' : '✓'} {label}: {outcome}
+      {r.failure && ` · ${r.failure.kind}${where}`} · 경로 완주율{' '}
       {pct(r.route_completion, 0)} · {r.duration_s.toFixed(1)}초
+    </p>
+  )
+}
+
+/** 차량이 아닌 주변 물체(보행자·자전거·정지 물체)가 한 번이라도 있는 에피소드인지 */
+function hasNonVehicle(ep: EpisodeJson): boolean {
+  return ep.frames.others.some((rows) => rows?.some((r) => (r[7] ?? 0) !== 0))
+}
+
+function KindLegend() {
+  return (
+    <p className="legend kind-legend" aria-label="주변 물체 범례">
+      <span className="legend-item"><i className="sw person" />보행자·자전거</span>
+      <span className="legend-item"><i className="sw object" />정지 물체</span>
     </p>
   )
 }
@@ -43,6 +62,7 @@ export default function SceneView() {
       {({ index, scene, driver, compare, map, ep, cep }) => {
         const labels = Object.fromEntries(index.drivers.map((d) => [d.name, d.label]))
         const clip = index.clips.find((c) => c.scene_id === sceneId && c.driver === driver)
+        const real = scene.density === 'real'
         const set = (next: Record<string, string | null>) => {
           const p = new URLSearchParams(params)
           for (const [k, v] of Object.entries(next)) {
@@ -55,9 +75,23 @@ export default function SceneView() {
           <>
             <h1>{sceneId}</h1>
             <p className="scene-meta">
-              {SPLIT_LABEL[scene.split]} · 교통량 {DENSITY_LABEL[scene.density]} · 시드 {scene.seed}
+              {real ? (
+                <>
+                  {SPLIT_LABEL[scene.split]} · {DENSITY_LABEL.real} ·{' '}
+                  {LOCATION_LABEL[scene.location ?? ''] ?? scene.location} · nuScenes {scene.source_scene}
+                </>
+              ) : (
+                <>
+                  {SPLIT_LABEL[scene.split]} · 교통량 {DENSITY_LABEL[scene.density]} · 시드 {scene.seed}
+                </>
+              )}
               {scene.split === 'test' && <span className="test-badge">{TEST_BADGE}</span>}
             </p>
+            {real && (
+              <p className="note" role="note">
+                {t('scene.realNote')} <small className="attribution">{NUSCENES_ATTRIBUTION}</small>
+              </p>
+            )}
             {scene.map_blocked && (
               <p className="note map-blocked" role="note">
                 {t('scene.mapBlocked')}
@@ -93,9 +127,9 @@ export default function SceneView() {
                 </>
               )}
             </div>
-            <ResultLine label={labels[driver] ?? driver} r={scene.results[driver]} />
+            <ResultLine label={labels[driver] ?? driver} r={scene.results[driver]} real={real} />
             {compare && compare !== driver && (scene.results[compare] ? (
-              <ResultLine label={labels[compare] ?? compare} r={scene.results[compare]} />
+              <ResultLine label={labels[compare] ?? compare} r={scene.results[compare]} real={real} />
             ) : (
               <p className="note" role="note">{labels[compare] ?? compare}: {t('scene.compareMissing')}</p>
             ))}
@@ -113,6 +147,7 @@ export default function SceneView() {
                 compare={cep ? { ep: cep, label: compare! } : undefined}
               />
             )}
+            {view !== 'clip' && hasNonVehicle(ep) && <KindLegend />}
           </>
         )
       }}

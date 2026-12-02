@@ -10,15 +10,18 @@ import { Status } from '../ui/Status'
 
 function analyse(index: IndexJson) {
   const names = index.drivers.map((d) => d.name)
-  const driver = DRIVER_ORDER.find((d) => names.includes(d) && d !== 'reference') ?? names[0]
+  const driver = DRIVER_ORDER.find((d) => names.includes(d) && d !== 'reference' && d !== 'human') ?? names[0]
   const label = index.drivers.find((d) => d.name === driver)?.label ?? driver
-  const dev = index.scenes.filter((s) => s.split === 'dev' && s.results[driver]?.failure)
+  // 유형 × 위치(MetaDrive 블록) 표는 자체 생성 지도만 — 실제 장면은 아래 따로
+  const pg = index.scenes.filter((s) => s.density !== 'real')
+  const dev = pg.filter((s) => s.split === 'dev' && s.results[driver]?.failure)
   const kinds = new Map<string, Map<string, number>>()
   const examples = new Map<string, string[]>()
   for (const s of [...dev].sort((a, b) => a.seed - b.seed || a.scene_id.localeCompare(b.scene_id))) {
     const f = s.results[driver]!.failure!
     const row = kinds.get(f.kind) ?? new Map<string, number>()
-    row.set(f.block, (row.get(f.block) ?? 0) + 1)
+    const block = f.block ?? '?'
+    row.set(block, (row.get(block) ?? 0) + 1)
     kinds.set(f.kind, row)
     const ex = examples.get(f.kind) ?? []
     if (ex.length < 3) ex.push(s.scene_id)
@@ -27,7 +30,7 @@ function analyse(index: IndexJson) {
   const blocks = [...new Set([...kinds.values()].flatMap((r) => [...r.keys()]))].sort()
   const total = (r: Map<string, number>) => [...r.values()].reduce((a, b) => a + b, 0)
   const rows = [...kinds.entries()].sort((a, b) => total(b[1]) - total(a[1]))
-  return { driver, label, n: index.scenes.filter((s) => s.split === 'dev' && s.results[driver]).length, rows, blocks, examples, total }
+  return { driver, label, n: pg.filter((s) => s.split === 'dev' && s.results[driver]).length, rows, blocks, examples, total }
 }
 
 function BlockedNote({ sc }: { sc: ScorecardJson }) {
@@ -39,6 +42,44 @@ function BlockedNote({ sc }: { sc: ScorecardJson }) {
       실선이 지나가고, 이 장면들에서는 참고선·v1·v2 모두 한 번도 도착하지 못했습니다. 그 지점의 실선 침범은 아래 표에서
       &lsquo;지도 결함&rsquo;으로 따로 셉니다.
     </p>
+  )
+}
+
+/** 실제 도로 장면(nuScenes) 개발용 실패 유형 수: 행 = 유형, 열 = 운전자 */
+function RealFailures({ sc, labels }: { sc: ScorecardJson; labels: Record<string, string> }) {
+  const fk = sc.real?.failure_kinds
+  if (!fk || !Object.keys(fk).length) return null
+  const drivers = DRIVER_ORDER.filter((d) => fk[d])
+  const kinds = [...new Set(drivers.flatMap((d) => Object.keys(fk[d])))]
+  const sum = (k: string) => drivers.reduce((a, d) => a + (fk[d][k] ?? 0), 0)
+  kinds.sort((a, b) => sum(b) - sum(a) || a.localeCompare(b))
+  return (
+    <section>
+      <h2>{t('failures.realTitle')}</h2>
+      <p className="note">{t('failures.realNote')}</p>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>실패 유형</th>
+              {drivers.map((d) => (
+                <th key={d}>{labels[d] ?? d}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {kinds.map((k) => (
+              <tr key={k}>
+                <th scope="row">{k}</th>
+                {drivers.map((d) => (
+                  <td key={d}>{fk[d][k] ?? ''}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   )
 }
 
@@ -88,6 +129,7 @@ export default function Failures() {
                 </tbody>
               </table>
             </div>
+            <RealFailures sc={sc} labels={Object.fromEntries(index.drivers.map((d) => [d.name, d.label]))} />
             <section className="about">
               <Markdown source={failuresText} />
             </section>

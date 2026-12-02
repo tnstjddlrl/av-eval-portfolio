@@ -14,7 +14,7 @@ from avp.frames import read_gz_json, write_gz_json
 from avp.metrics import aggregate
 
 LABELS = {
-    "reference": "참고선 (MetaDrive 내장 IDM · 실제 장면에서는 기록 경로를 따라감 · 내 버전 아님)",
+    "reference": "참고선 (MetaDrive 내장 IDM · 내 버전 아님)",
     "v1": "v1 차선 유지",
     "v2": "v2 차선 변경·회피",
     "human": "실제 운전자 (nuScenes 기록 재생 · 참고용)",

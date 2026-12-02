@@ -2,12 +2,15 @@
 
 export type Outcome = 'arrived' | 'crash_vehicle' | 'crash_object' | 'out_of_road' | 'timeout'
 export type Split = 'dev' | 'test'
-export type Density = 'low' | 'mid' | 'high'
+/** real = nuScenes 실제 도로 장면 묶음 (seed = nuScenes 장면 번호) */
+export type Density = 'low' | 'mid' | 'high' | 'real'
 
 /** [x, y, heading, speed(m/s), steer(-1..1), throttle(-1..1)] */
 export type EgoRow = [number, number, number, number, number, number]
-/** [id, x, y, heading, length, width, speed] */
-export type AgentRow = [number, number, number, number, number, number, number]
+/** [id, x, y, heading, length, width, speed] — 차량이 아니면 8번째에 종류 코드 (1 보행자, 2 자전거, 3 정지 물체) */
+export type AgentRow =
+  | [number, number, number, number, number, number, number]
+  | [number, number, number, number, number, number, number, number]
 
 export interface EpisodeMetaJson {
   scene_id: string
@@ -19,6 +22,10 @@ export interface EpisodeMetaJson {
   dt: number
   metadrive_version: string
   code_commit: string
+  /** 실제 장면: nuScenes 지도 이름 (boston-seaport 등) */
+  location?: string
+  /** 실제 장면: nuScenes 장면 이름 (scene-0103 등) */
+  source_scene?: string
 }
 
 export interface EpisodeJson {
@@ -43,8 +50,8 @@ export interface MapJson {
 
 export interface FailureInfo {
   kind: string
-  /** MetaDrive 블록 기호 (X 교차로, O 로터리, C 곡선 …) */
-  block: string
+  /** MetaDrive 블록 기호 (X 교차로, O 로터리, C 곡선 …). 실제 장면은 null */
+  block: string | null
 }
 
 export interface SceneResult {
@@ -66,6 +73,9 @@ export interface IndexJson {
     results: Record<string, SceneResult>
     /** 지도 결함: 실선이 경로의 모든 차선을 가로막음 (python -m avp mapcheck를 돌린 분할만 있음) */
     map_blocked?: boolean
+    /** 실제 장면만 */
+    location?: string
+    source_scene?: string
   }[]
   /** MetaDrive가 직접 렌더링한 영상 (규칙으로 고른 장면, 기록과 일치 검사 통과한 것만) */
   clips: { driver: string; scene_id: string; reason: string; path: string }[]
@@ -92,6 +102,8 @@ export interface Improvement {
   driver: string
   previous: string
   split: Split
+  /** 장면 묶음: 자체 생성 지도(pg) / 실제 장면(real) */
+  suite?: 'pg' | 'real'
   crash: { value: number }
   arrived: { value: number }
   route_completion: { value: number }
@@ -103,4 +115,14 @@ export interface ScorecardJson {
   improvements: Improvement[]
   /** 분할별 지도 결함 수 (검사한 분할만) */
   map_blocked?: Partial<Record<Split, { maps: number; scenes: number; checked: boolean }>>
+  /** 실제 장면(nuScenes) 요약 — 실제 장면 결과가 있을 때만 */
+  real?: RealSummary
+}
+
+export interface RealSummary {
+  /** numbers = 성적표 숫자만 공개(궤적·지도 없음), full = 장면 재생까지 */
+  mode: 'numbers' | 'full'
+  splits: Partial<Record<Split, { included: number; excluded: number; human_not_arrived: number }>>
+  /** 개발용 실패 유형 수: 운전자 → 유형 → 수 */
+  failure_kinds: Record<string, Record<string, number>>
 }

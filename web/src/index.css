@@ -12,6 +12,8 @@
   --map-broken: #e3e6e0;
   --map-edge: #ffffff;
   --vehicle: #e9ebe6;
+  --person: #0b4f4a; /* 보행자·자전거 — 배경(--map-bg) 대비 3.58:1 */
+  --object: #3f3f3a; /* 정지 물체(콘·차단봉) — 배경 대비 4.03:1 */
   --yellow: #e8a100;
   --ego: #1f5fbf;
   --accent: #1f5fbf;
@@ -124,6 +126,9 @@ td small { color: var(--muted); font-weight: 400; }
 .toolbar button { background: var(--paper); color: var(--ink); border: 2px solid var(--ink); padding: 4px 10px; }
 .toolbar button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
 .toolbar .sep { width: 16px; }
+/* 선택 상자는 가장 긴 선택지 폭으로 늘어나므로(긴 운전자 라벨) 화면 폭 안으로 제한 */
+.compare-select { max-width: 100%; }
+.compare-select select { max-width: min(100%, 70vw); text-overflow: ellipsis; }
 .result { font-weight: 700; margin: 4px 0 12px; }
 .about section { margin-bottom: 24px; }
 
@@ -150,3 +155,10 @@ td small { color: var(--muted); font-weight: 400; }
 .ex-link { margin-right: 8px; color: var(--ink); }
 .toolbar button:disabled { opacity: 0.4; cursor: not-allowed; }
 .map-blocked { border-left: 3px solid var(--compare); padding-left: 8px; }
+
+/* 실제 장면 주변 물체 범례 */
+.kind-legend { margin: 6px 0 0; font-size: 0.85rem; }
+.kind-legend .sw { width: 12px; height: 12px; border-radius: 2px; }
+.kind-legend .sw.person { background: var(--person); }
+.kind-legend .sw.object { background: var(--object); }
+.attribution { display: block; margin-top: 4px; color: var(--muted); }

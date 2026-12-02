@@ -49,11 +49,12 @@ def test_pick_hero_none_when_no_arrivals():
 def test_build_site_data_layout(tmp_path):
     write_fixture_dataset(tmp_path / "site")
     idx = json.loads((tmp_path / "site/index.json").read_text())
-    assert idx["hero_scene_id"] == "fixture-test-mid-00002" and len(idx["scenes"]) == 3
+    # 합성 실제 장면 1개(fixture-dev-real-00001, 전체 공개 모드)가 함께 들어 있다
+    assert idx["hero_scene_id"] == "fixture-test-mid-00002" and len(idx["scenes"]) == 4
     assert {s["split"] for s in idx["scenes"]} == {"dev", "test"}
-    assert {d["name"] for d in idx["drivers"]} == {"reference", "v1", "v2"}
+    assert {d["name"] for d in idx["drivers"]} == {"reference", "v1", "v2", "human"}
     labels = {d["name"]: d["label"] for d in idx["drivers"]}
-    assert labels["reference"] == "참고선 (MetaDrive 내장 IDM · 실제 장면에서는 기록 경로를 따라감 · 내 버전 아님)"
+    assert labels["reference"] == "참고선 (MetaDrive 내장 IDM · 내 버전 아님)"
     assert labels["v1"] == "v1 차선 유지"
     crash = next(s for s in idx["scenes"] if s["scene_id"] == "fixture-dev-mid-00001")
     assert crash["results"]["v1"]["outcome"] == "crash_vehicle"
@@ -164,7 +165,9 @@ def test_scenes_on_blocked_maps_are_flagged_and_counted(tmp_path):
     write_fixture_dataset(tmp_path / "site")  # 픽스처: 개발용 시드 1 지도가 막힘(mapcheck/dev.json)
     idx = json.loads((tmp_path / "site/index.json").read_text())
     flags = {s["scene_id"]: s.get("map_blocked") for s in idx["scenes"]}
-    assert flags == {"fixture-dev-low-00000": False, "fixture-dev-mid-00001": True, "fixture-test-mid-00002": False}
+    # 실제 장면은 nuScenes 번호가 막힌 시드(1)와 같아도 표시하지 않는다
+    assert flags == {"fixture-dev-low-00000": False, "fixture-dev-mid-00001": True, "fixture-test-mid-00002": False,
+                     "fixture-dev-real-00001": None}
     sc = json.loads((tmp_path / "site/scorecard.json").read_text())
     assert sc["map_blocked"] == {"dev": {"maps": 1, "scenes": 1, "checked": True}, "test": {"maps": 0, "scenes": 0, "checked": True}}
 
@@ -199,6 +202,8 @@ def _data_with_real(tmp_path):
 
     write_fixture_dataset(tmp_path / "pg-site")
     data = as_data_dir(tmp_path / "pg-site", tmp_path / "data")
+    for f in data.glob("**/fixture-dev-real-*"):  # 픽스처의 합성 실제 장면은 빼고 이 테스트의 장면만
+        f.unlink()
     for drv, oc in (("human", "arrived"), ("v2", "crash_vehicle")):
         ep = _real_episode(drv, oc)
         write_gz_json(episode_to_json(ep), data / "runs" / drv / f"{ep.meta.scene_id}.json.gz")
@@ -236,9 +241,13 @@ def test_full_mode_publishes_real_scenes_with_location(tmp_path):
 
 
 def test_no_real_results_means_no_real_block(tmp_path):
-    write_fixture_dataset(tmp_path / "site")
+    write_fixture_dataset(tmp_path / "pg-site")
+    data = as_data_dir(tmp_path / "pg-site", tmp_path / "data")
+    for f in data.glob("**/fixture-dev-real-*"):
+        f.unlink()
+    build_site_data(data, tmp_path / "site")
     sc = json.loads((tmp_path / "site/scorecard.json").read_text())
-    assert "real" not in sc
+    assert "real" not in sc and all(g["density"] != "real" for g in sc["groups"])
 
 
 def test_improvements_are_per_suite():

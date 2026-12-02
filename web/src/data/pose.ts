@@ -9,6 +9,8 @@ export interface AgentPose extends Pose {
   id: number
   length: number
   width: number
+  /** 0 차량, 1 보행자, 2 자전거, 3 정지 물체 */
+  kind: number
 }
 
 const TWO_PI = Math.PI * 2
@@ -35,7 +37,7 @@ function frameBefore(ts: number[], t: number): number {
 }
 
 function agentPose(r: AgentRow): AgentPose {
-  return { id: r[0], x: r[1], y: r[2], heading: r[3], length: r[4], width: r[5] }
+  return { id: r[0], x: r[1], y: r[2], heading: r[3], length: r[4], width: r[5], kind: r[7] ?? 0 }
 }
 
 function interpolateOthers(ep: EpisodeJson, i: number, t: number): AgentPose[] {
@@ -61,7 +63,10 @@ function interpolateOthers(ep: EpisodeJson, i: number, t: number): AgentPose[] {
       out.push(agentPose(ra))
       continue
     }
-    out.push({ id: ra[0], x: lerp(ra[1], rb[1], u), y: lerp(ra[2], rb[2], u), heading: lerpAngle(ra[3], rb[3], u), length: ra[4], width: ra[5] })
+    out.push({
+      id: ra[0], x: lerp(ra[1], rb[1], u), y: lerp(ra[2], rb[2], u), heading: lerpAngle(ra[3], rb[3], u),
+      length: ra[4], width: ra[5], kind: ra[7] ?? 0,
+    })
   }
   for (const rb of byId.values()) out.push(agentPose(rb))
   return out
