@@ -24,6 +24,50 @@ def is_real(env) -> bool:
     return hasattr(env.agent.navigation, "reference_trajectory")
 
 
+REAL_EXTEND_M = 10.0  # 정리한 기록 경로 끝을 마지막 진행 방향으로 곧게 늘리는 길이
+
+
+def clean_route(pts: np.ndarray, extend_m: float = REAL_EXTEND_M, step_m: float = 1.0) -> np.ndarray:
+    """기록 경로 점(step_m 간격)에서 진행 방향이 뒤로 꺾이는 곳부터 버리고, 끝을 마지막 방향으로 곧게 늘린다.
+
+    nuScenes 기록 끝에서 차가 멈춘 채 위치가 흔들리면 경로가 180° 되돌아가는 꼬리가 생긴다(개발용 129장면 중 13장면,
+    모두 경로의 92~98% 지점). 그대로 두면 곡선 감속이 이것을 급커브로 보고 차를 세운다(결정 기록 0008).
+    """
+    pts = np.asarray(pts, dtype=float).reshape(-1, 2)
+    keep = list(pts[:2])
+    for q in pts[2:]:
+        if float(np.dot(keep[-1] - keep[-2], q - keep[-1])) <= 0.0:
+            break
+        keep.append(q)
+    d = keep[-1] - keep[-2] if len(keep) >= 2 else np.array([1.0, 0.0])
+    n = float(np.hypot(*d))
+    d = d / n if n > 1e-9 else np.array([1.0, 0.0])
+    ext = [keep[-1] + d * step_m * (i + 1) for i in range(int(round(extend_m / step_m)))]
+    return np.array(keep + ext, dtype=float)
+
+
+def nearest_route_index(route: np.ndarray, pos, last: int | None, back: int = 5, ahead: int = 15) -> int:
+    """경로 점 중 pos에 가장 가까운 점 번호. last(직전 번호)가 있으면 [last−back, last+ahead] 안에서만 찾는다.
+
+    경로가 제자리 근처로 되돌아오는 장면(U턴 등)에서 되돌아오는 구간으로 건너뛰지 않게 한다(0.1초에 15m 넘게 갈 수 없음).
+    """
+    lo, hi = (0, len(route)) if last is None else (max(0, last - back), min(len(route), last + ahead + 1))
+    d = np.hypot(*(route[lo:hi] - np.asarray(pos, dtype=float)[:2]).T)
+    return lo + int(np.argmin(d))
+
+
+def real_route(env) -> np.ndarray:
+    """실제 장면의 기준 경로 전체(1m 간격, clean_route로 정리). 장면마다 한 번 계산해 env에 둔다."""
+    tr = env.agent.navigation.reference_trajectory
+    cached = getattr(env, "_avp_real_route", None)
+    if cached is not None and cached[0] is tr:
+        return cached[1]
+    s = np.append(np.arange(0.0, tr.length, 1.0), tr.length)
+    route = clean_route(np.array([tr.position(x, 0.0) for x in s], dtype=float))
+    env._avp_real_route = (tr, route)
+    return route
+
+
 def agent_kind(obj) -> str:
     """주변 물체 종류. 자체 생성 지도의 주변 물체는 모두 차량이다."""
     return REAL_KIND.get(str(getattr(obj, "metadrive_type", "")), "vehicle")
@@ -145,13 +189,16 @@ def _route_lanes(env) -> list:
 
 def reference_path(env, ahead_m: float = 60.0, step_m: float = 1.0) -> np.ndarray:
     """내 위치부터 앞쪽 ahead_m까지 차선 중심선 점들(1m 간격). 실제 장면은 기록 경로 위의 점들."""
-    if is_real(env):
-        tr = env.agent.navigation.reference_trajectory
-        s0 = float(np.clip(tr.local_coordinates(env.agent.position)[0], 0.0, tr.length))
-        s = np.arange(s0, min(s0 + ahead_m, tr.length), step_m)
-        if len(s) < 2:  # 경로 끝: 마지막 2m의 두 점
-            s = np.array([max(0.0, tr.length - 2.0), tr.length])
-        return np.array([tr.position(x, 0.0) for x in s], dtype=float).reshape(-1, 2)
+    if is_real(env):  # 정리한 기록 경로(1m 간격)에서 내 위치에 가장 가까운 점부터
+        route = real_route(env)
+        last = getattr(env, "_avp_route_i", None)
+        if last is not None and last[0] is not route:
+            last = None  # 새 장면
+        i0 = nearest_route_index(route, env.agent.position, None if last is None else last[1])
+        env._avp_route_i = (route, i0)
+        stride = max(1, int(round(step_m)))
+        out = route[i0:i0 + int(ahead_m) + 1:stride]
+        return out if len(out) >= 2 else route[-2:]
     lanes = _route_lanes(env)
     s0 = float(np.clip(lanes[0].local_coordinates(env.agent.position)[0], 0.0, lanes[0].length))
     pts: list = []
