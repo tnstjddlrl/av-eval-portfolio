@@ -107,6 +107,27 @@ def _real_block(rows: Sequence[dict], failures: dict, data_dir: Path, real_mode:
     return {"mode": real_mode, "splits": splits, "failure_kinds": {d: dict(c) for d, c in sorted(kinds.items())}}
 
 
+def analysis_site(data_dir: Path) -> dict | None:
+    """본인이 검증한 실패 분석만(개발용, 근거 있는 주장만) 공개용으로 고른다. 없으면 None (결정 기록 0011).
+
+    초안(report)·모델 원문(ai_report)은 싣지 않는다. 호출 기록(trace)은 에이전트 설계를 보여 주려고 싣는다.
+    """
+    groups = []
+    for path in sorted((Path(data_dir) / "analysis").glob("*.json")):
+        a = json.loads(path.read_text("utf-8"))
+        pub = a.get("published")
+        if a.get("status") != "검증됨" or a.get("split") != "dev" or not pub:
+            continue
+        claims = [c for c in pub["claims"] if c.get("supported") and any(e.get("ok") for e in c["evidence"])]
+        if not claims:
+            continue
+        groups.append({k: a.get(k) for k in ("id", "driver", "driver_version", "suite", "kind", "n_scenes", "model",
+                                             "created_at", "code_commit", "trace", "usage")}
+                      | {"verified_at": a["review"]["verified_at"], "summary": pub["summary"],
+                         "summary_edited": pub["summary_edited"], "claims": claims, "unknowns": pub.get("unknowns", [])})
+    return {"schema": "avp.analysis-site/1", "groups": groups} if groups else None
+
+
 def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = None,
                     real_mode: Literal["numbers", "test", "full"] = "numbers", ledger_path: Path | None = None) -> None:
     """실제 장면(nuScenes) 공개 범위. 숫자(성적표)는 늘 싣고, 궤적·지도·장면 목록은:
@@ -193,3 +214,7 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
             conn.close()
         (out_dir / "lineage.json").write_text(json.dumps(lin, ensure_ascii=False, separators=(",", ":")), "utf-8")
     (out_dir / "scorecard.json").write_text(json.dumps(scorecard, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    site_analysis = analysis_site(data_dir)
+    if site_analysis:
+        (out_dir / "analysis.json").write_text(json.dumps(site_analysis, ensure_ascii=False, separators=(",", ":")),
+                                               "utf-8")

@@ -302,3 +302,56 @@ def test_publish_writes_lineage_and_without_ledger_has_none(tmp_path):  # Review
     lin = json.loads((tmp_path / "b/lineage.json").read_text())
     assert lin["schema"] == "avp.lineage/1" and lin["unrecorded"] == 0 and "v2|dev|real" in lin["groups"]
     assert "scene_ids" not in json.dumps(lin) and "dev-real-00061" not in json.dumps(lin)  # 장면 목록은 싣지 않는다
+
+
+def _analysis_files(data, status, sid="dev-mid-00001"):
+    """검증 상태가 다른 분석 파일 하나(근거 있는 주장 1 + 근거 없는 주장 1)."""
+    ev_ok = {"call_id": "c1", "pointer": "/n_failures", "note": "", "ok": True, "value": 3, "scene_id": sid, "t": None,
+             "driver": "v2", "tool": "list_failures", "error": None}
+    ev_bad = {**ev_ok, "ok": False, "value": None, "error": "위치 없음"}
+    claims = [{"kind": "관찰", "text": "3장면", "confidence": "중간", "evidence": [ev_ok], "supported": True,
+               "number_warnings": [], "edited": False},
+              {"kind": "원인 가설", "text": "추측", "confidence": "낮음", "evidence": [ev_bad], "supported": False,
+               "number_warnings": [], "edited": False}]
+    gid = f"v2-pg-{status}"
+    a = {"schema": "avp.analysis/1", "id": gid, "driver": "v2", "driver_version": "1.0.0", "suite": "pg", "split": "dev",
+         "kind": "앞차 추돌", "n_scenes": 3, "status": status, "model": "claude-opus-5-5", "created_at": "2026-12-02T00:00:00+00:00",
+         "code_commit": "abc1234", "report": {"summary": "요약", "claims": claims, "unknowns": []},
+         "ai_report": {"secret": "원본"}, "trace": [{"id": "c1", "tool": "list_failures", "purpose": "분포", "input": {},
+                                                    "output": {"call_id": "c1", "n_failures": 3}, "is_error": False}],
+         "usage": {"cost_usd_est": 0.4}, "review": {"verified_at": "2026-12-03" if status == "검증됨" else None}}
+    if status == "검증됨":
+        a["published"] = {"summary": "요약(본인)", "summary_edited": True, "claims": claims, "unknowns": ["판단 이유"]}
+    (data / "analysis").mkdir(parents=True, exist_ok=True)
+    (data / "analysis" / f"{gid}.json").write_text(json.dumps(a, ensure_ascii=False), "utf-8")
+
+
+def test_publish_includes_only_verified_analyses(tmp_path):
+    from avp.fixtures import _episode
+    from avp.frames import episode_to_json, write_gz_json
+
+    data = tmp_path / "data"
+    write_gz_json(episode_to_json(_episode("dev-mid-00001", "dev", "mid", 1, "v2", 10, 1, "crash_vehicle")),
+                  data / "runs" / "v2" / "dev-mid-00001.json.gz")
+    out = tmp_path / "site"
+    build_site_data(data, out)
+    assert not (out / "analysis.json").exists()  # 분석이 없으면 파일도 없다
+    _analysis_files(data, "초안")
+    _analysis_files(data, "검증됨")
+    build_site_data(data, out)
+    site = json.loads((out / "analysis.json").read_text("utf-8"))
+    assert site["schema"] == "avp.analysis-site/1" and [g["id"] for g in site["groups"]] == ["v2-pg-검증됨"]
+    g = site["groups"][0]
+    assert g["summary"] == "요약(본인)" and g["summary_edited"] is True and g["verified_at"] == "2026-12-03"
+    assert [c["text"] for c in g["claims"]] == ["3장면"] and "ai_report" not in g and "report" not in g
+    assert g["trace"][0]["id"] == "c1" and g["unknowns"] == ["판단 이유"] and g["usage"]["cost_usd_est"] == 0.4
+
+
+def test_fixture_bundle_has_analysis(tmp_path):
+    write_fixture_dataset(tmp_path / "site")
+    site = json.loads((tmp_path / "site" / "analysis.json").read_text("utf-8"))
+    g = site["groups"][0]
+    index = json.loads((tmp_path / "site" / "index.json").read_text("utf-8"))
+    sids = {s["scene_id"] for s in index["scenes"]}
+    assert g["verified_at"] and all(c["supported"] for c in g["claims"])
+    assert any(e["scene_id"] in sids and e["t"] is not None for c in g["claims"] for e in c["evidence"])

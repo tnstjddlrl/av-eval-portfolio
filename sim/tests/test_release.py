@@ -90,3 +90,30 @@ def test_release_enforces_test_only_scope(tmp_path):  # 약관 기록의 공개 
     (repo / "web/public/data/maps").mkdir(parents=True, exist_ok=True)
     (repo / "web/public/data/maps/dev-real-00061.json.gz").write_bytes(b"x")
     assert any("공개 범위" in p for p in release_problems(repo))
+
+
+def _site(repo):
+    return repo / "web/public/data"
+
+
+def test_release_flags_unverified_analysis(tmp_path):
+    repo = make_repo(tmp_path)
+    claim = {"text": "x", "supported": True, "evidence": [{"ok": True}]}
+    group = {"id": "v2-pg-a", "verified_at": None, "claims": [claim]}
+    (_site(repo) / "analysis.json").write_text(json.dumps({"groups": [group]}), "utf-8")
+    assert any("검증되지 않은 AI 분석" in p for p in release_problems(repo))
+    group.update(verified_at="2026-12-03", claims=[{**claim, "supported": False, "evidence": [{"ok": False}]}])
+    (_site(repo) / "analysis.json").write_text(json.dumps({"groups": [group]}), "utf-8")
+    assert any("근거 없는 주장" in p for p in release_problems(repo))
+    group.update(claims=[claim])
+    (_site(repo) / "analysis.json").write_text(json.dumps({"groups": [group]}), "utf-8")
+    assert release_problems(repo) == []
+
+
+def test_release_flags_api_key(tmp_path):  # Review Focus 4
+    repo = make_repo(tmp_path)
+    fake = "sk-ant-" + "api03" + "Z" * 30
+    (_site(repo) / "analysis.json").write_text(json.dumps({"groups": [], "note": fake}), "utf-8")
+    probs = release_problems(repo)
+    assert any("API 키로 보이는 문자열" in p and "analysis.json" in p for p in probs)
+    assert all(fake not in p for p in probs)  # 문제 문장에도 키를 그대로 쓰지 않는다

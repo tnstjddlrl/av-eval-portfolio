@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path
 
 GATES = ("stage1-g1-v1.md", "stage1-g2-evaluation.md", "stage1-g3-web.md")
@@ -18,6 +19,7 @@ REAL_SCOPE = "nuScenes 개발용 장면 궤적·지도가 공개 묶음에 있�
 REAL_LEAK = ("nuScenes 실제 장면 궤적·지도가 공개 묶음에 있음 — 약관 확인 기록(docs/gates/nuscenes-license.md "
              "'공개 확인: 예') 없이 배포 불가")
 SELF_CLAIM = "설명 글은 본인이"
+API_KEY = re.compile(r"sk-ant-[A-Za-z0-9_-]{20,}")  # Claude API 키 모양
 
 
 def release_problems(repo_root: Path) -> list[str]:
@@ -48,9 +50,45 @@ def release_problems(repo_root: Path) -> list[str]:
                     or any(s.get("density") == "real" and s.get("split") != "test" for s in idx.get("scenes", [])))
         if dev_real:
             problems.append(REAL_SCOPE)
+    problems += _analysis_problems(site) + _key_problems(root, site)
     for d in idx.get("drivers", []):
         if d.get("version", "").endswith("-dev"):
             problems.append(f"확정되지 않은 버전: {d['name']} {d['version']} (-dev)")
     if not any(s.get("split") == "test" for s in idx.get("scenes", [])):
         problems.append("시험용 세트 결과 없음 (버전 확정 후 run --split test --confirm-final)")
+    return problems
+
+
+def _analysis_problems(site: Path) -> list[str]:
+    """공개 묶음의 AI 실패 분석: 본인 검증 날짜가 있고 모든 주장에 확인된 근거가 있어야 한다 (결정 기록 0011)."""
+    path = site / "analysis.json"
+    if not path.exists():
+        return []
+    problems = []
+    for g in json.loads(path.read_text("utf-8")).get("groups", []):
+        if not g.get("verified_at"):
+            problems.append(f"검증되지 않은 AI 분석이 공개 묶음에 있음: {g.get('id')}")
+        if any(not c.get("supported") or not any(e.get("ok") for e in c.get("evidence", [])) for c in g.get("claims", [])):
+            problems.append(f"근거 없는 주장이 공개 묶음에 있음: {g.get('id')}")
+    return problems
+
+
+def _key_problems(root: Path, site: Path) -> list[str]:
+    """공개 묶음의 JSON과 git이 추적하는 파일에서 API 키 모양 문자열을 찾는다(문제 문장에 키는 쓰지 않음)."""
+    files = sorted(site.rglob("*.json"))
+    try:
+        r = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True)
+        files += [root / f for f in r.stdout.decode("utf-8").split("\0") if f]
+    except (OSError, subprocess.CalledProcessError):
+        pass  # git 저장소가 아니면 공개 묶음만 본다
+    problems = []
+    for f in files:
+        try:
+            if f.stat().st_size > 20_000_000:
+                continue
+            text = f.read_text("utf-8", errors="ignore")
+        except OSError:
+            continue
+        if API_KEY.search(text):
+            problems.append(f"API 키로 보이는 문자열이 있음: {f.relative_to(root) if f.is_relative_to(root) else f}")
     return problems

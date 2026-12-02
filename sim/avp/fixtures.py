@@ -110,4 +110,39 @@ def write_fixture_dataset(out_dir: Path) -> None:
             import_existing(conn, data)
         finally:
             conn.close()
+        _fixture_analysis(data)
         build_site_data(data, Path(out_dir), real_mode="full")  # 웹 테스트가 실제 장면 재생 화면도 확인하도록
+
+
+def _fixture_analysis(data: Path) -> None:
+    """웹 테스트용 '본인 검증된' 실패 분석 하나. 손으로 쓴 보고서를 실제 도구·근거 확인·검토 반영 코드로 통과시킨다
+    (모델 호출 없음 — 내용은 합성 데이터에 대한 예시일 뿐 실제 분석이 아니다)."""
+    from avp.agent.report import check_report
+    from avp.agent.review import apply_review, review_markdown
+    from avp.agent.tools import ToolBox
+
+    box, sid = ToolBox(data), "fixture-dev-mid-00001"
+    calls = [("scene_summary", {"driver": "v2", "scene_id": sid, "purpose": "충돌 순간의 속도와 가장 가까웠던 물체 확인"}),
+             ("timeseries", {"driver": "v2", "scene_id": sid, "t_from": 0.0, "t_to": 0.1, "step": 0.1,
+                             "purpose": "충돌 직전 속도 변화 확인"})]
+    trace = []
+    for i, (name, args) in enumerate(calls, 1):
+        trace.append({"id": f"c{i}", "tool": name, "purpose": args["purpose"],
+                      "input": {k: v for k, v in args.items() if k != "purpose"},
+                      "output": box.call(name, args, f"c{i}"), "is_error": False})
+    raw = {"summary": "(예시) 합성 장면에서 내 차가 속도를 줄이지 않은 채 앞 물체와 부딪혔다.",
+           "claims": [{"kind": "관찰", "text": "(예시) 충돌 순간 속도가 10 m/s였다.", "confidence": "높음",
+                       "evidence": [{"call_id": "c1", "pointer": "/end/speed", "note": "끝 순간 속도"}]},
+                      {"kind": "원인 가설", "text": "(예시) 감속하지 않았다.", "confidence": "중간",
+                       "evidence": [{"call_id": "c2", "pointer": "/rows/1/accel", "note": "직전 가속"}]}],
+           "unknowns": ["(예시) 운전자가 앞 물체를 언제 봤는지"]}
+    a = {"schema": "avp.analysis/1", "id": "v2-pg-fixture", "driver": "v2", "driver_version": "1.0.0-dev", "suite": "pg",
+         "split": "dev", "kind": "앞차 추돌", "n_scenes": 1, "scene_ids": [sid], "status": "초안", "stop": "보고서 완성",
+         "model": "claude-opus-5-5", "effort": "high", "created_at": "2026-12-02T00:00:00+00:00",
+         "code_commit": "fixture", "report": check_report(raw, trace), "ai_report": raw, "trace": trace, "turns": [],
+         "usage": {"input_tokens": 0, "output_tokens": 0, "cache_write": 0, "cache_read": 0, "cost_usd_est": 0.0},
+         "limits": {}, "review": {"verified_at": None, "edited": False}}
+    md = review_markdown(a).replace("검증: 아니오", "검증: 예").replace("(예시) 감속하지 않았다.", "(예시) 감속하지 않았다(본인 수정).")
+    out = apply_review(a, md, "2026-12-02")
+    (data / "analysis").mkdir(parents=True, exist_ok=True)
+    (data / "analysis" / "v2-pg-fixture.json").write_text(json.dumps(out, ensure_ascii=False), "utf-8")
