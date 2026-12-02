@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as load from '../data/load'
 import type { IndexJson } from '../data/types'
@@ -57,4 +57,28 @@ test('필터를 바꾸면 다시 60개부터', async () => {
   expect(items()).toHaveLength(120)
   fireEvent.change(screen.getByLabelText('분할'), { target: { value: 'dev' } })
   expect(await screen.findByText('100개 장면 · 60개 표시')).toBeInTheDocument()
+})
+
+test('실제 장면이 없는 데이터에서 교통량=실제 도로 주소면 전체로 본다 (빈 목록 대신)', async () => {
+  renderAt('/scenes?density=real')
+  expect(await screen.findByText('130개 장면 · 60개 표시')).toBeInTheDocument()
+  expect(screen.getByLabelText('교통량')).toHaveValue('all')
+})
+
+test('더 보기로 늘린 목록은 장면을 열었다가 뒤로 와도 유지된다', async () => {
+  const router = createMemoryRouter(
+    [
+      { path: '/scenes', element: <Scenes /> },
+      { path: '/scenes/:id', element: <p>장면 화면</p> },
+    ],
+    { initialEntries: ['/scenes?split=dev'] },
+  )
+  render(<RouterProvider router={router} />)
+  fireEvent.click(await screen.findByRole('button', { name: '더 보기 (남은 40개)' }))
+  expect(items()).toHaveLength(100)
+  fireEvent.click(screen.getByRole('link', { name: 'dev-mid-00090' }))
+  expect(await screen.findByText('장면 화면')).toBeInTheDocument()
+  await act(() => router.navigate(-1))
+  expect(await screen.findByText('100개 장면 · 100개 표시')).toBeInTheDocument()
+  expect(screen.getByLabelText('분할')).toHaveValue('dev')
 })

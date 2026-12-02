@@ -10,8 +10,17 @@ import { usePlayback } from './usePlayback'
 import { WebGLBoundary, webglAvailable } from './WebGLBoundary'
 
 // three.js는 무거우므로 재생기를 쓸 때만 내려받는다. 재생기가 있는 화면은 데이터와 동시에 미리 받기 시작한다.
-export const preloadScene3D = () => import('./Scene3D')
-const Scene3D = lazy(preloadScene3D)
+const loadScene3D = () => import('./Scene3D')
+const Scene3D = lazy(loadScene3D)
+
+/**
+ * 재생기 화면이 데이터와 동시에 three.js 청크를 받기 시작한다. WebGL이 없으면 3D 대신 안내가 나오므로 받지 않는다.
+ * 실패는 여기서 삼킨다 — 재생기가 실제로 그릴 때 다시 받고, 그래도 안 되면 그쪽에서 오류를 보여 준다.
+ */
+export async function preloadScene3D(): Promise<void> {
+  if (!webglAvailable()) return
+  await loadScene3D().catch(() => undefined)
+}
 
 interface Props {
   map: MapJson

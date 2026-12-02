@@ -1,0 +1,15 @@
+{
+  "scorecard_sha256": "abf56cd7be85f19ecf17fff0ba7213863312ab28080ddf8cb12b36d3a5a790c6",
+  "numbers": [
+    {
+      "value": "13.0%",
+      "label": "합성 장면 충돌률",
+      "basis": "v2 차선 변경·회피 · 시험용 장면 300개"
+    },
+    {
+      "value": "17.8%",
+      "label": "실제 도로 장면 충돌률",
+      "basis": "v2 차선 변경·회피 · nuScenes 시험용 장면 135개"
+    }
+  ]
+}

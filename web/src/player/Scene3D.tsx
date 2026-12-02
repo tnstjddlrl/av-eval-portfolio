@@ -4,7 +4,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { AgentPose, Pose } from '../data/pose'
 import type { MapJson } from '../data/types'
-import { followTarget } from './scene-math'
+import { carBoxes, followTarget } from './scene-math'
 
 // 좌표 매핑: 시뮬레이터 (x, y) → three.js (x, 0, -y). 위에서 내려다보면 +y가 화면 위쪽(오른쪽 통행 유지).
 const toV = (x: number, y: number, h = 0) => new THREE.Vector3(x, h, -y)
@@ -99,6 +99,21 @@ function Follow({ target, enabled, controls }: { target: Pose; enabled: boolean;
   return null
 }
 
+/** 차 한 대 (내 차·비교 운전자 공통 모양): 몸체 색 + 진한 앞머리. 그룹 안에서 +x가 앞 */
+function Car({ pose, y, height, color, nose, opacity = 1 }: { pose: Pose; y: number; height: number; color: string; nose: string; opacity?: number }) {
+  const t = opacity < 1
+  return (
+    <group position={toV(pose.x, pose.y, y)} rotation={[0, pose.heading, 0]}>
+      {carBoxes(height).map((b, i) => (
+        <mesh key={i} position={b.position}>
+          <boxGeometry args={b.size} />
+          <meshBasicMaterial color={i === 0 ? color : nose} transparent={t} opacity={opacity} />
+        </mesh>
+      ))}
+    </group>
+  )
+}
+
 export interface Scene3DProps {
   map: MapJson
   ego: Pose
@@ -132,27 +147,15 @@ export default function Scene3D({ map, ego, others, capacity, plan, ghost, follo
       <Follow target={ego} enabled={follow} controls={controls} />
       <MapLines map={map} />
       <Others others={others} capacity={capacity} />
-      {/* 내 차: 몸체 + 앞쪽 1/4 진한 앞머리(진행 방향 표시). 그룹 안에서 +x가 앞 */}
-      <group position={toV(ego.x, ego.y, 0.6)} rotation={[0, ego.heading, 0]}>
-        <mesh>
-          <boxGeometry args={[4.6, 1.2, 1.9]} />
-          <meshBasicMaterial color={accent} />
-        </mesh>
-        <mesh position={[1.75, 0.05, 0]}>
-          <boxGeometry args={[1.1, 1.25, 1.6]} />
-          <meshBasicMaterial color={ink} />
-        </mesh>
-      </group>
+      {/* 내 차가 비교 운전자 차와 겹치면 내 차가 위에 보이게 조금 높게 */}
+      <Car pose={ego} y={0.6} height={1.2} color={accent} nose={ink} />
       <line>
         <primitive object={planGeo} attach="geometry" />
         <lineBasicMaterial color={accent} />
       </line>
       {ghost && (
         <>
-          <mesh position={toV(ghost.pose.x, ghost.pose.y, 0.55)} rotation={[0, ghost.pose.heading, 0]}>
-            <boxGeometry args={[4.6, 1.1, 1.9]} />
-            <meshBasicMaterial color={compareColor} transparent opacity={0.85} />
-          </mesh>
+          <Car pose={ghost.pose} y={0.55} height={1.1} color={compareColor} nose={ink} opacity={0.85} />
           <line>
             <primitive object={ghostPlanGeo} attach="geometry" />
             <lineBasicMaterial color={compareColor} />

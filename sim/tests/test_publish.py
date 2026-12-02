@@ -363,9 +363,12 @@ def _clip_setup(tmp_path, make_video: bool):
     data = as_data_dir(tmp_path / "site", tmp_path / "data")
     mp4 = data / "clips" / "v1" / "fixture-dev-mid-00001.mp4"
     mp4.parent.mkdir(parents=True)
-    if make_video:
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10",
-                        "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(mp4)], check=True)
+    if make_video:  # 앞 1.5초 빨강, 끝 1초 파랑 — 표지가 끝 쪽 프레임인지 색으로 가린다
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error",
+                        "-f", "lavfi", "-i", "color=c=red:s=320x180:r=10:d=1.5",
+                        "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=10:d=1",
+                        "-filter_complex", "[0][1]concat=n=2:v=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(mp4)],
+                       check=True)
     else:
         mp4.write_bytes(b"\x00\x00\x00\x18ftypmp42")
     sha = hashlib.sha256((data / "runs" / "v1" / "fixture-dev-mid-00001.json.gz").read_bytes()).hexdigest()
@@ -380,7 +383,29 @@ def test_clip_poster_is_a_frame_near_the_end(tmp_path):  # 영상 표지: 첫 �
     build_site_data(_clip_setup(tmp_path, make_video=True), tmp_path / "out")
     clip = json.loads((tmp_path / "out/index.json").read_text())["clips"][0]
     assert clip["poster"] == "clips/v1/fixture-dev-mid-00001.jpg"
-    assert (tmp_path / "out" / clip["poster"]).read_bytes()[:2] == b"\xff\xd8"  # JPEG
+    jpg = tmp_path / "out" / clip["poster"]
+    assert jpg.read_bytes()[:2] == b"\xff\xd8"  # JPEG
+    r, g, b = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(jpg), "-vf", "format=rgb24,crop=2:2:iw/2:ih/2",
+                              "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout[:3]
+    assert b > 150 and r < 100, (r, g, b)  # 첫 프레임(빨강)이 아니라 끝 쪽(파랑)
+
+
+def test_poster_gives_up_when_ffmpeg_hangs(tmp_path, monkeypatch):  # 공개 묶음 만들기가 ffmpeg에 붙잡히지 않게
+    import avp.publish as publish
+
+    calls = []
+
+    def hung(cmd, **kw):
+        calls.append(kw)
+        (tmp_path / "p.jpg").write_bytes(b"partial")
+        raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+
+    monkeypatch.setattr(publish.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(publish.subprocess, "run", hung)
+    assert publish._poster(tmp_path / "a.mp4", tmp_path / "p.jpg") is False
+    assert not (tmp_path / "p.jpg").exists()
+    # 입력을 기다리며 멈추지 않게 표준 입력을 닫고, 시간 제한을 둔다
+    assert calls and all(kw.get("stdin") is subprocess.DEVNULL and kw.get("timeout") for kw in calls)
 
 
 def test_no_ffmpeg_means_clip_without_poster(tmp_path, monkeypatch):  # Review Focus 4

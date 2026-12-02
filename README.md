@@ -69,6 +69,7 @@ pnpm vitest run && pnpm exec playwright test
 pnpm build && pnpm budget   # 첫 화면 JS·CSS, 가장 큰 지연 청크 크기 예산 (CI에서도 실행)
 pnpm preview --port 4174 &  # 성능 측정: 네트워크·CPU를 조절한 로딩(FCP·LCP)·재생(fps) — 설명 글 '웹 평가 도구는 어떻게 만들었나'
 node scripts/perf.mjs load http://localhost:4174 && node scripts/perf.mjs fps http://localhost:4174
+node scripts/og-image.mjs http://localhost:4174   # 링크 미리보기 카드(public/og.png) — 성적표가 바뀌면 다시 (공개 전 검사가 og-image.json으로 대조)
 ```
 
 ## 평가 규칙

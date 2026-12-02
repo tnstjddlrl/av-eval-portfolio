@@ -1,6 +1,9 @@
 // 링크 미리보기 카드(1200×630, public/og.png). 사이트를 열어 대표 장면 3D 화면을 캡처하고 첫 화면 핵심 숫자 두 개를 읽은 뒤,
 // 같은 페이지(사이트 글꼴·색)에서 본문을 카드로 바꿔 찍는다. 숫자는 사이트에 보이는 값을 그대로 쓴다.
+// 숫자가 그림에 박히므로 어떤 성적표로 만들었는지 og-image.json에 남기고, 공개 전 검사(avp release-check)가 지금 성적표와 대조한다.
 // 사용: pnpm build && pnpm preview --port 4174 & node scripts/og-image.mjs http://localhost:4174
+import { createHash } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
 import { chromium } from '@playwright/test'
 
 const url = process.argv[2] ?? 'http://localhost:4174'
@@ -22,6 +25,8 @@ const numbers = await page.getByTestId('key-number').evaluateAll((els) =>
   })),
 )
 const title = await page.getByRole('heading', { level: 1 }).textContent()
+const scorecard = await page.request.get(new URL('/data/scorecard.json', url).href)
+const scorecardSha256 = createHash('sha256').update(await scorecard.body()).digest('hex')
 
 await page.setViewportSize({ width: 1200, height: 630 })
 await page.evaluate(({ shot, numbers, title }) => {
@@ -50,5 +55,6 @@ await page.evaluate(({ shot, numbers, title }) => {
 await page.evaluate(() => document.fonts.ready)
 await page.waitForTimeout(500)
 await page.screenshot({ path: 'public/og.png', clip: { x: 0, y: 0, width: 1200, height: 630 } })
+await writeFile('og-image.json', `${JSON.stringify({ scorecard_sha256: scorecardSha256, numbers }, null, 2)}\n`)
 await browser.close()
-console.log('public/og.png', numbers.map((n) => `${n.value} ${n.label}`).join(' / '))
+console.log('public/og.png · og-image.json', numbers.map((n) => `${n.value} ${n.label}`).join(' / '))

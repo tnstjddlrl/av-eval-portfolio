@@ -200,6 +200,49 @@ test('글 안 링크는 강조색(브라우저 기본 파란색이 아님)', asy
   await expect(page.getByRole('navigation').getByRole('link', { name: '성적표' })).toHaveCSS('color', 'rgb(94, 102, 107)')
 })
 
+/** 방문한 링크로 쳤을 때의 글자색 — 브라우저는 개인정보 보호로 :visited 색을 페이지 스크립트에 숨기므로 DevTools 프로토콜로 본다 */
+async function visitedColor(page: Page, selector: string): Promise<string> {
+  const s = await page.context().newCDPSession(page)
+  await s.send('DOM.enable')
+  await s.send('CSS.enable')
+  const { root } = await s.send('DOM.getDocument')
+  const { nodeId } = await s.send('DOM.querySelector', { nodeId: root.nodeId, selector })
+  await s.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['visited'] })
+  const { computedStyle } = await s.send('CSS.getComputedStyleForNode', { nodeId })
+  await s.detach()
+  return computedStyle.find((c) => c.name === 'color')?.value ?? ''
+}
+
+test('방문한 링크도 제 색: 실패 분석 대표 장면 링크는 글자색, 글 안 링크는 강조색', async ({ page }) => {
+  await page.goto('/failures')
+  await expect(page.locator('.ex-link').first()).toBeVisible()
+  expect(await visitedColor(page, '.ex-link')).toBe('rgb(34, 39, 43)')
+  await page.goto('/about')
+  await expect(page.locator('#repo a')).toBeVisible()
+  expect(await visitedColor(page, '#repo a')).toBe('rgb(31, 95, 191)')
+})
+
+test('설명 화면 섹션 주소로 바로 열어도 그 섹션으로 간다', async ({ page }) => {
+  await page.goto('/about#web-tool')
+  await expect(page.getByRole('heading', { level: 2, name: '웹 평가 도구는 어떻게 만들었나' })).toBeInViewport()
+})
+
+test('표 첫 열(고정 열) 오른쪽에 경계선 — 옆으로 밀 때 고정 열과 나머지가 구분된다', async ({ page }) => {
+  await page.goto('/scorecard')
+  await expect(page.locator('tbody th[scope="row"]').first()).toHaveCSS('box-shadow', /inset/)
+  await expect(page.locator('thead th:first-child').first()).toHaveCSS('box-shadow', /inset/)
+})
+
+test('첫 화면 데이터를 못 받으면 안내 문구와 다시 시도 버튼이 붙어서 가운데에 나온다', async ({ page }) => {
+  await page.route('**/data/index.json', (r) => r.abort())
+  await page.goto('/')
+  const alert = page.getByTestId('hero-player').getByRole('alert')
+  await expect(alert.getByRole('button', { name: '다시 시도' })).toBeVisible()
+  const msg = (await alert.locator('p').boundingBox())!
+  const btn = (await alert.getByRole('button').boundingBox())!
+  expect(btn.y - (msg.y + msg.height)).toBeLessThan(32)
+})
+
 test('설명 목차에서 웹 도구 글로 이동', async ({ page }) => {
   await page.goto('/about')
   await page.getByRole('navigation', { name: '목차' }).getByRole('link', { name: '웹 평가 도구는 어떻게 만들었나' }).click()

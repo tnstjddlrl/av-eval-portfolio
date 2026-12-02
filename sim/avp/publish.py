@@ -66,6 +66,9 @@ def improvements(rows: Sequence[dict]) -> list[dict]:
     return out
 
 
+POSTER_TIMEOUT_S = 60  # 영상 하나 표지 뽑기 시간 제한(보통 1초 안)
+
+
 def _poster(src: Path, dst: Path) -> bool:
     """영상 끝 1초 전 프레임을 표지(JPEG)로 뽑는다 — 첫 화면 영상이 재생 전 검은 상자로 보이지 않게.
 
@@ -74,8 +77,12 @@ def _poster(src: Path, dst: Path) -> bool:
     if shutil.which("ffmpeg") is None:
         return False
     for seek in (["-sseof", "-1"], []):  # 1초보다 짧은 영상이면 첫 프레임
-        r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *seek, "-i", str(src), "-frames:v", "1",
-                            "-vf", "scale='min(800,iw)':-2", "-q:v", "5", str(dst)], capture_output=True)
+        try:  # 표준 입력을 닫아 입력을 기다리며 멈추지 않게, 망가진 영상에 붙잡히지 않게 시간 제한
+            r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *seek, "-i", str(src), "-frames:v", "1",
+                                "-vf", "scale='min(800,iw)':-2", "-q:v", "5", str(dst)],
+                               capture_output=True, stdin=subprocess.DEVNULL, timeout=POSTER_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            break
         if r.returncode == 0 and dst.exists() and dst.stat().st_size > 0:
             return True
     dst.unlink(missing_ok=True)

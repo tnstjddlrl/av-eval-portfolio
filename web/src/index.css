@@ -33,7 +33,9 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 /* 글 안 링크는 강조색(방문 후에도 같은 색). 머리글·장면 목록처럼 따로 정한 링크는 아래 규칙이 이긴다(같은 우선순위, 뒤에 옴) */
-a, a:visited { color: var(--accent); text-underline-offset: 2px; }
+/* :visited를 따로 쓰지 않는다 — a:visited는 .ex-link 같은 클래스 색보다 우선해 방문한 링크만 색이 바뀐다.
+   작성자 스타일은 브라우저 기본(방문 보라색)보다 늘 우선하므로 a 하나로 충분하다 */
+a { color: var(--accent); text-underline-offset: 2px; }
 .site-header { display: flex; flex-wrap: wrap; gap: calc(var(--space) * 2); align-items: center; padding: calc(var(--space) * 2); border-bottom: 1px solid var(--line); }
 .site-header nav { display: flex; flex-wrap: wrap; gap: calc(var(--space) * 2); }
 .site-header a { color: var(--muted); text-decoration: none; }
@@ -113,7 +115,8 @@ td small { color: var(--muted); font-weight: 400; display: block; font-size: 12p
 thead th { white-space: normal; word-break: keep-all; vertical-align: bottom; }
 td.wrap { white-space: normal; min-width: 11ch; overflow-wrap: anywhere; }
 /* 옆으로 밀 때 첫 열(운전자·유형)은 고정 */
-tbody th[scope='row'], thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); }
+/* 오른쪽 경계는 box-shadow로: 겹친 테두리(border-collapse)는 고정 칸을 따라 움직이지 않는다 */
+tbody th[scope='row'], thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); box-shadow: inset -1px 0 0 #c9cdc6; }
 /* 표가 넘치면 가려진 쪽에 그림자 (스크롤 그림자: local 배경이 끝에서 그림자를 덮는다) */
 .table-wrap {
   background:
@@ -163,6 +166,9 @@ tbody th[scope='row'], thead th:first-child { position: sticky; left: 0; z-index
 /* 대표 장면을 불러오는 동안 재생기 크기만큼 자리를 잡아 둔다 (레이아웃 밀림 방지) */
 .hero-player > .loading,
 .hero-player > .error-state { aspect-ratio: 16 / 10.4; display: grid; place-items: center; border: 2px solid var(--ink); background: var(--map-bg); }
+/* 안내 문구와 다시 시도 버튼은 붙여서 가운데에 (그리드 줄이 높이를 나눠 가지면 위아래로 벌어진다) */
+.hero-player > .error-state { align-content: center; gap: 12px; }
+.hero-player > .error-state p { margin: 0; }
 .site-main > .loading { min-height: 70vh; }
 
 .chart figcaption { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }

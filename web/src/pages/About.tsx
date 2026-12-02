@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import aiDisclosure from '../content/ko/ai-disclosure.md?raw'
 import evaluation from '../content/ko/evaluation-method.md?raw'
 import failureAgent from '../content/ko/failure-agent.md?raw'
@@ -67,6 +67,11 @@ const SECTIONS: { id: string; title: string; body: ReactNode }[] = [
 ]
 
 export default function About() {
+  // 이 화면은 나중에 받는 코드 조각이라, 주소의 #섹션으로 바로 열면 브라우저가 스크롤할 때 아직 섹션이 없다 → 그린 뒤 직접 옮긴다
+  useEffect(() => {
+    const id = decodeURIComponent(window.location.hash.slice(1))
+    if (id) document.getElementById(id)?.scrollIntoView()
+  }, [])
   return (
     <article className="about">
       <h1>{t('about.title')}</h1>

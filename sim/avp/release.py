@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -19,6 +20,8 @@ REAL_SCOPE = "nuScenes 개발용 장면 궤적·지도가 공개 묶음에 있�
 REAL_LEAK = ("nuScenes 실제 장면 궤적·지도가 공개 묶음에 있음 — 약관 확인 기록(docs/gates/nuscenes-license.md "
              "'공개 확인: 예') 없이 배포 불가")
 SELF_CLAIM = "설명 글은 본인이"
+OG_STALE = ("링크 미리보기 이미지(web/public/og.png)가 지금 성적표로 만든 것이 아님 — 숫자가 이미지에 박혀 있으므로 "
+            "web에서 node scripts/og-image.mjs로 다시 만드세요")
 API_KEY = re.compile(r"sk-ant-[A-Za-z0-9_-]{20,}")  # Claude API 키 모양
 
 
@@ -50,7 +53,7 @@ def release_problems(repo_root: Path) -> list[str]:
                     or any(s.get("density") == "real" and s.get("split") != "test" for s in idx.get("scenes", [])))
         if dev_real:
             problems.append(REAL_SCOPE)
-    problems += _analysis_problems(site) + _key_problems(root, site)
+    problems += _analysis_problems(site) + _key_problems(root, site) + _og_problems(root, site)
     for d in idx.get("drivers", []):
         if d.get("version", "").endswith("-dev"):
             problems.append(f"확정되지 않은 버전: {d['name']} {d['version']} (-dev)")
@@ -73,6 +76,19 @@ def _analysis_problems(site: Path) -> list[str]:
         if any(not c.get("supported") or not any(e.get("ok") for e in c.get("evidence", [])) for c in g.get("claims", [])):
             problems.append(f"근거 없는 주장이 공개 묶음에 있음: {g.get('id')}")
     return problems
+
+
+def _og_problems(root: Path, site: Path) -> list[str]:
+    """링크 미리보기 카드(og.png)에는 첫 화면 숫자가 그림으로 박혀 있다. 만들 때 기록한 성적표 지문(web/og-image.json)이
+    지금 공개 묶음의 성적표와 같아야 한다 — 다르면 미리보기가 낡은 숫자를 보여 준다."""
+    scorecard = site / "scorecard.json"
+    if not (root / "web/public/og.png").exists() or not scorecard.exists():
+        return []
+    try:
+        made_from = json.loads((root / "web/og-image.json").read_text("utf-8")).get("scorecard_sha256")
+    except (OSError, ValueError):
+        made_from = None
+    return [] if made_from == hashlib.sha256(scorecard.read_bytes()).hexdigest() else [OG_STALE]
 
 
 def _key_problems(root: Path, site: Path) -> list[str]:

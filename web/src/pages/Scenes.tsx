@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useMemo } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { DENSITY_LABEL, DRIVER_ORDER, isFailure, LOCATION_LABEL, OUTCOME_LABEL, pct, SPLIT_LABEL, TEST_BADGE } from '../data/labels'
 import { loadIndex } from '../data/load'
 import type { Outcome } from '../data/types'
@@ -35,7 +35,10 @@ export default function Scenes() {
       {(index) => (
         // 필터가 바뀌면 key가 바뀌어 다시 60개부터 보여 준다
         <SceneList key={`${split}|${density}|${outcome}`} index={index} filters={{ split, density, outcome }}
-          set={{ setSplit: setter('split'), setDensity: setter('density'), setOutcome: setter('outcome') }} />
+          set={{ setSplit: setter('split'), setDensity: setter('density'), setOutcome: setter('outcome') }}
+          // 보이는 개수는 방문 기록 항목(state)에 둔다: 주소는 그대로이고, 장면을 열었다가 뒤로 와도 늘린 만큼 보인다.
+          // 필터를 바꾸면 state 없이 주소를 바꾸므로 다시 60개부터.
+          showMore={(n) => setParams(params, { replace: true, state: { shown: n } })} />
       )}
     </Status>
   )
@@ -45,15 +48,20 @@ function SceneList({
   index,
   filters,
   set,
+  showMore,
 }: {
   index: Awaited<ReturnType<typeof loadIndex>>
   filters: { split: string; density: string; outcome: string }
   set: { setSplit: (v: string) => void; setDensity: (v: string) => void; setOutcome: (v: string) => void }
+  showMore: (shown: number) => void
 }) {
-  const [shown, setShown] = useState(PAGE)
+  const saved = (useLocation().state as { shown?: unknown } | null)?.shown
+  const shown = typeof saved === 'number' && saved > PAGE ? saved : PAGE
   const names = index.drivers.map((d) => d.name)
   const driver = DRIVER_ORDER.find((d) => d !== 'reference' && d !== 'human' && names.includes(d)) ?? names[0]
   const hasReal = index.scenes.some((s) => s.density === 'real')
+  // 실제 장면이 없는 데이터에서 주소가 교통량=실제 도로면(선택지에 없음) 빈 목록 대신 전체로 본다
+  const densityValue = filters.density === 'real' && !hasReal ? 'all' : filters.density
   const kinds = [...new Set(index.scenes.map((s) => s.results[driver]?.failure?.kind).filter(Boolean) as string[])].sort()
   // 주소의 결과 필터가 선택지에 없으면(오래된 링크 등) 전체로 본다
   const outcomeValue = filters.outcome === 'all' || Object.hasOwn(OUTCOME_LABEL, filters.outcome) || kinds.includes(filters.outcome)
@@ -63,12 +71,12 @@ function SceneList({
       index.scenes.filter(
         (s) =>
           (filters.split === 'all' || s.split === filters.split) &&
-          (filters.density === 'all' || s.density === filters.density) &&
+          (densityValue === 'all' || s.density === densityValue) &&
           (outcomeValue === 'all' || s.results[driver]?.outcome === outcomeValue ||
             s.results[driver]?.failure?.kind === outcomeValue),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [index, filters.split, filters.density, outcomeValue, driver],
+    [index, filters.split, densityValue, outcomeValue, driver],
   )
   const clipSet = new Set(index.clips.map((c) => `${c.driver}/${c.scene_id}`))
   return (
@@ -85,7 +93,7 @@ function SceneList({
         </label>
         <label>
           교통량
-          <select value={filters.density} onChange={(e) => set.setDensity(e.target.value)}>
+          <select value={densityValue} onChange={(e) => set.setDensity(e.target.value)}>
             <option value="all">전체</option>
             {(['low', 'mid', 'high'] as const).map((d) => (
               <option key={d} value={d}>{DENSITY_LABEL[d]}</option>
@@ -132,7 +140,7 @@ function SceneList({
         })}
       </ul>
       {rows.length > shown && (
-        <button type="button" className="more" onClick={() => setShown((n) => n + PAGE)}>
+        <button type="button" className="more" onClick={() => showMore(shown + PAGE)}>
           더 보기 (남은 {rows.length - shown}개)
         </button>
       )}

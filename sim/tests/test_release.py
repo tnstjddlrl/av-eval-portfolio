@@ -1,4 +1,5 @@
 """공개 전 검사: 아직 사실이 아닌 문구·확정 안 된 결과가 배포되지 않게."""
+import hashlib
 import json
 
 from avp.release import release_problems
@@ -140,3 +141,19 @@ def test_release_flags_key_in_git_tracked_file(tmp_path):  # 사소 항목(테�
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     subprocess.run(["git", "add", "notes.txt"], cwd=repo, check=True)
     assert any("notes.txt" in p for p in release_problems(repo))
+
+
+def _og(repo, scorecard=b'{"groups":[]}', made_from=b'{"groups":[]}', record=True):
+    (_site(repo) / "scorecard.json").write_bytes(scorecard)
+    (repo / "web/public/og.png").write_bytes(b"\x89PNG")
+    if record:
+        (repo / "web/og-image.json").write_text(json.dumps({"scorecard_sha256": hashlib.sha256(made_from).hexdigest()}))
+    return repo
+
+
+def test_release_flags_stale_link_preview(tmp_path):  # 사소 항목: 미리보기 카드 숫자는 이미지에 박혀 있어 저절로 안 바뀐다
+    assert release_problems(_og(make_repo(tmp_path / "same"))) == []
+    stale = release_problems(_og(make_repo(tmp_path / "stale"), scorecard=b'{"groups":[1]}'))
+    assert any("링크 미리보기" in p and "og-image.mjs" in p for p in stale)
+    unknown = release_problems(_og(make_repo(tmp_path / "unknown"), record=False))
+    assert any("링크 미리보기" in p for p in unknown)
