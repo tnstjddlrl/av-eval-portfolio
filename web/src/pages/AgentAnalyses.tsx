@@ -10,7 +10,7 @@ function Edited() {
   return <span className="edited">본인 수정</span>
 }
 
-function Claim({ c, scenes }: { c: AnalysisClaim; scenes: Set<string> }) {
+function Claim({ c, scenes, driver }: { c: AnalysisClaim; scenes: Set<string>; driver: string }) {
   const valid = c.evidence.filter((e) => e.ok)
   const dropped = c.evidence.length - valid.length
   return (
@@ -24,7 +24,7 @@ function Claim({ c, scenes }: { c: AnalysisClaim; scenes: Set<string> }) {
       <ul className="evidence" aria-label="근거">
         {valid.map((e, i) => {
           const href = evidenceHref(e, scenes)
-          const label = evidenceLabel(e)
+          const label = evidenceLabel(e, driver)
           return (
             <li key={`${e.call_id}${e.pointer}${i}`}>
               <span className="call-id">{e.call_id}</span>
@@ -79,12 +79,14 @@ function Group({ g, scenes, label }: { g: AnalysisGroup; scenes: Set<string>; la
       </p>
       <ol className="claims">
         {g.claims.map((c, i) => (
-          <Claim key={i} c={c} scenes={scenes} />
+          <Claim key={i} c={c} scenes={scenes} driver={g.driver} />
         ))}
       </ol>
       {g.unknowns.length > 0 && (
         <>
-          <h4>확인하지 못한 것</h4>
+          <h4>
+            확인하지 못한 것 {g.unknowns_edited && <Edited />}
+          </h4>
           <ul className="unknowns">
             {g.unknowns.map((u) => (
               <li key={u}>{u}</li>

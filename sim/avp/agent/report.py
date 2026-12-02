@@ -11,6 +11,8 @@ import copy
 import json
 import re
 
+from avp.agent.tools import DRIVERS
+
 _STR = {"type": "string"}
 REPORT_SCHEMA = {
     "type": "object",
@@ -62,7 +64,9 @@ def resolve_pointer(doc, pointer: str) -> tuple[object, dict]:
             tok = raw.replace("~1", "/").replace("~0", "~")
             if isinstance(node, dict) and tok in node:
                 node = node[tok]
-            elif isinstance(node, list) and tok.isdigit() and int(tok) < len(node):
+                if tok in DRIVERS:  # compare_drivers의 results/v1/… — 그 운전자의 값이다(최종 검토 I1)
+                    ctx["driver"] = tok
+            elif isinstance(node, list) and tok.isascii() and tok.isdigit() and int(tok) < len(node):
                 node = node[int(tok)]
             else:
                 raise KeyError(pointer)
@@ -149,14 +153,18 @@ def check_report(report: dict, trace: list[dict], context: str = "") -> dict:
                   if re.fullmatch(r".+-\d{5}", sid)}
     out = copy.deepcopy(report)
     unsupported = warned = 0
+    resolved = []
     for claim in out["claims"]:
         evs = [_resolve(ev, calls) for ev in claim.get("evidence", [])]
         claim["supported"] = any(e["ok"] for e in evs)
         claim["number_warnings"] = _warnings(claim["text"], evs, extra, scene_nums)
-        for e in evs:
-            e.pop("_raw", None)
         claim["evidence"] = evs
+        resolved += evs
         unsupported += not claim["supported"]
         warned += len(claim["number_warnings"])
+    # 요약은 모든 주장의 근거 값과 대조한다(최종 검토 I3)
+    out["summary_warnings"] = _warnings(out.get("summary", ""), resolved, extra, scene_nums)
+    for e in resolved:
+        e.pop("_raw", None)
     out["check"] = {"claims": len(out["claims"]), "unsupported": unsupported, "number_warnings": warned}
     return out

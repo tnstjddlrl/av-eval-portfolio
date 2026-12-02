@@ -67,3 +67,21 @@ def test_numbers_from_given_context_are_backed():  # 과제 문장(운전자 설
     rep = _report("앞뒤 5.5m 검사, 급제동 -6.1", [{"call_id": "c1", "pointer": "/rows/0/accel", "note": ""}])
     assert check_report(rep, [CALL])["claims"][0]["number_warnings"] == ["본문 숫자 5.5이 근거 값에 없음"]
     assert check_report(rep, [CALL], context="앞뒤 5.5m 안")["claims"][0]["number_warnings"] == []
+
+
+def test_driver_name_in_path_sets_driver_context():  # 최종 검토 I1: 다른 운전자의 값을 분석 대상의 값처럼 보이지 않게
+    cmp = {"id": "c3", "tool": "compare_drivers", "purpose": "", "input": {}, "is_error": False,
+           "output": {"call_id": "c3", "scene_id": "dev-mid-00001", "results": {"v1": {"outcome": "arrived"}}}}
+    out = check_report(_report("x", [{"call_id": "c3", "pointer": "/results/v1/outcome", "note": ""}]), [cmp])
+    assert out["claims"][0]["evidence"][0]["driver"] == "v1"
+
+
+def test_non_ascii_digit_pointer_is_invalid_not_a_crash():  # 최종 검토: '²'.isdigit()가 참
+    out = check_report(_report("x", [{"call_id": "c1", "pointer": "/rows/²", "note": ""}]), [CALL])
+    assert out["claims"][0]["evidence"][0]["ok"] is False
+
+
+def test_summary_numbers_are_checked():  # 최종 검토 I3: 요약도 숫자 대조
+    rep = _report("급제동 -6.1", [{"call_id": "c1", "pointer": "/rows/0/accel", "note": ""}])
+    rep["summary"] = "급제동 -6.1 뒤 41m 밖 차"
+    assert check_report(rep, [CALL])["summary_warnings"] == ["본문 숫자 41이 근거 값에 없음"]

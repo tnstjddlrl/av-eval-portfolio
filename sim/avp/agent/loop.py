@@ -133,7 +133,8 @@ def _run_tool(toolbox: ToolBox, block, trace: list[dict], limits: Limits) -> dic
         except ToolError as e:
             out, err = {"call_id": cid, "error": str(e)}, True
         except Exception as e:  # 도구 버그 하나로 유료 세션 전체를 버리지 않는다 — 오류로 기록해 드러낸다
-            out, err = {"call_id": cid, "error": f"도구 내부 오류: {type(e).__name__}: {e}"}, True
+            # 예외 문장은 싣지 않는다: 로컬 경로(계정 이름)가 들어갈 수 있고 호출 기록은 공개 대상이다
+            out, err = {"call_id": cid, "error": f"도구 내부 오류: {type(e).__name__}"}, True
     entry.update(output=out, is_error=err)
     trace.append(entry)
     result = {"type": "tool_result", "tool_use_id": block.id, "content": _dump(out)}

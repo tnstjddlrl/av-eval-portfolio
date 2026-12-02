@@ -75,7 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     az.add_argument("--min-scenes", type=int, default=3)
     az.add_argument("--max-groups", type=int, default=None)
     az.add_argument("--budget-usd", type=float, default=6.0, help="실행 전체 추정 비용 상한(달러)")
-    az.add_argument("--redo", action="store_true", help="이미 분석한 묶음도 다시")
+    az.add_argument("--redo", action="store_true", help="이미 분석한 묶음도 다시 (검증된 분석은 제외)")
+    az.add_argument("--group", nargs="+", default=None, help="이 묶음 id만 (python -m avp analyze --dry-run으로 id 확인)")
     az.add_argument("--dry-run", action="store_true", help="키·네트워크 없이 묶음과 최대 비용만 보기")
 
     ans = sub.add_parser("analysis", help="실패 분석 초안: list(목록) / accept(검토 파일 반영 — 검증: 예인 것만)")
@@ -223,7 +224,10 @@ def main(argv: list[str] | None = None) -> int:
 
         limits = Limits()
         groups = list_groups(Path(args.data), drivers=tuple(args.driver), suites=tuple(args.suite),
-                             min_scenes=args.min_scenes)[:args.max_groups]
+                             min_scenes=args.min_scenes)
+        if args.group:
+            groups = [g for g in groups if g.id in set(args.group)]
+        groups = groups[:args.max_groups]
         if args.dry_run:
             worst = min(len(groups) * limits.session_usd, args.budget_usd)
             print(f"묶음 {len(groups)}개 · 최대 추정 비용 ${worst:.2f} (묶음당 상한 ${limits.session_usd:.2f}, "
@@ -259,6 +263,9 @@ def main(argv: list[str] | None = None) -> int:
                 bad += 1
                 continue
             a = json.loads(path.read_text("utf-8"))
+            if a.get("report") is None:
+                print(f"· {a['id']}: 중단된 분석이라 반영할 보고서가 없음")
+                continue
             try:
                 out = apply_review(a, review.read_text("utf-8"), today)
             except ValueError as e:
@@ -266,6 +273,9 @@ def main(argv: list[str] | None = None) -> int:
                 bad += 1
                 continue
             if out["status"] != "검증됨":
+                if a.get("status") == "검증됨":
+                    path.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", "utf-8")
+                    print(f"↺ {a['id']} 검증 철회 — 공개 대상에서 뺌 (publish 후 배포하면 사이트에서 사라짐)")
                 continue
             path.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", "utf-8")
             verified += 1
@@ -274,6 +284,9 @@ def main(argv: list[str] | None = None) -> int:
                   f"{sum(c['edited'] for c in pub['claims']) + pub['summary_edited']}곳)")
             for w in out["review"]["warnings"]:
                 print(f"  · {w}")
+            dropped = len(a["report"]["claims"]) - len(pub["claims"])
+            if dropped:
+                print(f"  · 주장 {dropped}개를 뺐습니다 — 요약이 뺀 주장의 내용을 말하지 않는지 확인하세요")
         print(f"검증 반영 {verified}개, 오류 {bad}개")
         if bad:
             return 1

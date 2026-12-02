@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -68,9 +69,16 @@ def analyze_groups(client, data_dir: Path, repo_root: Path, groups: list[Group],
     spent, written = 0.0, []
     for g in groups:
         path = analysis_path(data_dir, g.id)
-        if path.exists() and not redo:
-            print(f"{g.id} 이미 있음 — 건너뜀 (다시 하려면 --redo)")
-            continue
+        if path.exists():
+            if _protected(path):
+                print(f"{g.id} 검증된 분석은 다시 돌리지 않음 (검증을 철회한 뒤 --redo)")
+                continue
+            stopped = json.loads(path.read_text("utf-8")).get("status") == "중단"
+            if stopped:
+                print(f"{g.id} 중단된 분석 — 다시 실행")
+            elif not redo:
+                print(f"{g.id} 이미 있음 — 건너뜀 (다시 하려면 --redo)")
+                continue
         if spent + limits.session_usd > budget_usd:
             print(f"{g.id} 예산 부족으로 건너뜀 (지금까지 추정 ${spent:.2f}, 예산 ${budget_usd:.2f}, 묶음 상한 "
                   f"${limits.session_usd:.2f})")
@@ -79,10 +87,14 @@ def analyze_groups(client, data_dir: Path, repo_root: Path, groups: list[Group],
         task = task_message(g, n_dev, driver_doc(repo_root, g.driver), limits.max_tool_calls)
         sess = run_session(client, box, g, task_text=task, limits=limits)
         spent += sess["usage"]["cost_usd_est"]
-        report = check_report(sess["report"], sess["trace"], context=task) if sess["report"] is not None else None
+        stop = sess["stop"]
+        try:
+            report = check_report(sess["report"], sess["trace"], context=task) if sess["report"] is not None else None
+        except Exception as e:  # 돈 낸 세션(원문·호출 기록)은 후처리 버그가 있어도 파일로 남긴다
+            report, stop = None, f"근거 확인 오류: {type(e).__name__}"
         a = {"schema": SCHEMA, "id": g.id, "driver": g.driver, "driver_version": g.driver_version, "suite": g.suite,
              "split": "dev", "kind": g.kind, "n_scenes": len(g.scene_ids), "scene_ids": list(g.scene_ids),
-             "status": "초안" if report is not None else "중단", "stop": sess["stop"], "model": sess["model"],
+             "status": "초안" if report is not None else "중단", "stop": stop, "model": sess["model"],
              "effort": limits.effort, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
              "code_commit": _commit(repo_root), "report": report, "ai_report": sess["report"], "trace": sess["trace"],
              "turns": sess["turns"], "usage": sess["usage"], "limits": asdict(limits),
@@ -98,9 +110,17 @@ def analyze_groups(client, data_dir: Path, repo_root: Path, groups: list[Group],
             print(f"{g.id} {a['status']} 주장 {ok}/{report['check']['claims']} 추정 ${sess['usage']['cost_usd_est']:.2f} "
                   f"(도구 {len(sess['trace'])}회, {sess['stop']})")
         else:
-            print(f"{g.id} 중단: {sess['stop']} 추정 ${sess['usage']['cost_usd_est']:.2f}")
+            print(f"{g.id} 중단: {stop} 추정 ${sess['usage']['cost_usd_est']:.2f}")
     print(f"합계 추정 ${spent:.2f} (예산 ${budget_usd:.2f})")
     return written
+
+
+def _protected(path: Path) -> bool:
+    """검증된 분석, 또는 검토 파일에 `검증: 예`를 적어 둔 분석은 덮어쓰지 않는다(최종 검토 I4)."""
+    if json.loads(path.read_text("utf-8")).get("status") == "검증됨":
+        return True
+    review = path.with_suffix(".review.md")
+    return review.exists() and re.search(r"^검증:\s*예\s*$", review.read_text("utf-8"), re.M) is not None
 
 
 def load_analyses(data_dir: Path) -> list[dict]:

@@ -189,3 +189,100 @@ def test_accept_command(tmp_path, capsys):
     assert json.loads((data / "analysis" / f"{a['id']}.json").read_text("utf-8"))["status"] == "검증됨"
     assert cli.main(["analysis", "list", "--data", str(data)]) == 0
     assert "v2-pg-abc123" in capsys.readouterr().out
+
+
+def _verified(a=None):
+    a = a or _analysis()
+    return apply_review(a, review_markdown(a).replace("검증: 아니오", "검증: 예"), "2026-12-03")
+
+
+def test_review_revoke_returns_to_draft():  # 최종 검토 C1
+    v = _verified()
+    assert v["status"] == "검증됨"
+    out = apply_review(v, review_markdown(v), "2026-12-04")  # 검증: 아니오 그대로
+    assert out["status"] == "초안" and "published" not in out and out["review"]["verified_at"] is None
+
+
+def test_accept_command_reports_revoke(tmp_path, capsys):  # 최종 검토 C1
+    from avp import __main__ as cli
+
+    data = tmp_path / "data"
+    (data / "analysis").mkdir(parents=True)
+    v = _verified()
+    (data / "analysis" / f"{v['id']}.json").write_text(json.dumps(v, ensure_ascii=False), "utf-8")
+    (data / "analysis" / f"{v['id']}.review.md").write_text(review_markdown(v), "utf-8")
+    assert cli.main(["analysis", "accept", "--data", str(data)]) == 0
+    assert "검증 철회" in capsys.readouterr().out
+    assert json.loads((data / "analysis" / f"{v['id']}.json").read_text("utf-8"))["status"] == "초안"
+
+
+def test_review_unknowns_and_notes_are_editable():  # 최종 검토 I2: 공개되는 AI 글은 모두 검토자가 고칠 수 있어야
+    a = _analysis()
+    a["report"]["unknowns"] = ["판단 이유", "다른 장면"]
+    md = review_markdown(a).replace("검증: 아니오", "검증: 예")
+    md = md.replace("- 판단 이유\n", "- 판단 이유(본인이 고침)\n").replace("- 다른 장면\n", "")
+    md = md.replace("= 3 — 실패 수", "= 3 — 실패 장면 수(본인)", 1)
+    out = apply_review(a, md, "d")
+    assert out["published"]["unknowns"] == ["판단 이유(본인이 고침)"] and out["published"]["unknowns_edited"] is True
+    c0 = out["published"]["claims"][0]
+    assert c0["evidence"][0]["note"] == "실패 장면 수(본인)" and c0["edited"] is True
+    assert out["published"]["claims"][1]["edited"] is False
+
+
+def test_review_deleting_evidence_line_drops_it():  # 최종 검토 I2: 근거 줄을 지우면 그 근거를 싣지 않는다
+    a = _analysis()
+    md = review_markdown(a).replace("검증: 아니오", "검증: 예")
+    head, rest = md.split("## 주장 2", 1)
+    rest = rest.replace("- ✔ c1 `/n_failures` = 3 — 실패 수\n", "", 1)
+    out = apply_review(a, head + "## 주장 2" + rest, "d")
+    assert len(out["published"]["claims"]) == 2  # 근거가 없어진 주장 2는 빠진다
+    assert any("주장 2" in w and "근거" in w for w in out["review"]["warnings"])
+
+
+def test_review_evidence_heading_removed_does_not_leak_lines_into_text():
+    a = _analysis()
+    md = review_markdown(a).replace("검증: 아니오", "검증: 예").replace("근거 (자동 확인):\n", "")
+    out = apply_review(a, md, "d")
+    assert all("✔" not in c["text"] for c in out["published"]["claims"])
+
+
+def test_redo_keeps_verified_and_retries_stopped(tmp_path, monkeypatch, capsys):  # 최종 검토 I4
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    data = _data(tmp_path, kinds=("앞차 추돌", "측면 충돌"))
+    _run_cli(["analyze", "--data", str(data)], monkeypatch, _script() + _script())
+    paths = sorted((data / "analysis").glob("*.json"))
+    verified = json.loads(paths[0].read_text("utf-8")) | {"status": "검증됨"}
+    paths[0].write_text(json.dumps(verified, ensure_ascii=False), "utf-8")
+    stopped = json.loads(paths[1].read_text("utf-8")) | {"status": "중단", "report": None}
+    paths[1].write_text(json.dumps(stopped, ensure_ascii=False), "utf-8")
+    capsys.readouterr()
+    _, clients = _run_cli(["analyze", "--data", str(data)], monkeypatch, _script())  # 중단은 다시, 검증됨은 그대로
+    out = capsys.readouterr().out
+    assert len(clients[0].requests) == 2 and json.loads(paths[1].read_text("utf-8"))["status"] == "초안"
+    _, clients = _run_cli(["analyze", "--data", str(data), "--redo"], monkeypatch, _script())
+    out = capsys.readouterr().out
+    assert "검증된 분석은 다시 돌리지 않음" in out and json.loads(paths[0].read_text("utf-8"))["status"] == "검증됨"
+    assert len(clients[0].requests) == 2  # --redo로도 검증되지 않은 하나만
+
+
+def test_group_option_selects_one(tmp_path, monkeypatch, capsys):
+    from avp.agent.groups import list_groups
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    data = _data(tmp_path, kinds=("앞차 추돌", "측면 충돌"))
+    gid = list_groups(data, drivers=("v2",))[1].id
+    _run_cli(["analyze", "--data", str(data), "--group", gid], monkeypatch, _script())
+    assert [p.stem for p in (data / "analysis").glob("*.json")] == [gid]
+
+
+def test_check_failure_still_saves_paid_session(tmp_path, monkeypatch, capsys):  # 최종 검토: 돈 낸 결과가 후처리 예외로 사라지지 않게
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+
+    def boom(*a, **k):
+        raise RuntimeError("근거 확인 버그")
+
+    monkeypatch.setattr(an, "check_report", boom)
+    data = _data(tmp_path)
+    _run_cli(["analyze", "--data", str(data)], monkeypatch, _script())
+    a = json.loads(next((data / "analysis").glob("*.json")).read_text("utf-8"))
+    assert a["status"] == "중단" and a["stop"].startswith("근거 확인 오류") and a["ai_report"] and a["trace"]

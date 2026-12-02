@@ -210,6 +210,8 @@ export interface AnalysisGroup {
   summary_edited: boolean
   claims: AnalysisClaim[]
   unknowns: string[]
+  /** 본인이 '확인하지 못한 것'을 고치거나 지웠는지 */
+  unknowns_edited?: boolean
   trace: TraceCall[]
   usage: { input_tokens?: number; output_tokens?: number; cost_usd_est: number }
 }

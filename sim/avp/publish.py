@@ -124,7 +124,8 @@ def analysis_site(data_dir: Path) -> dict | None:
         groups.append({k: a.get(k) for k in ("id", "driver", "driver_version", "suite", "kind", "n_scenes", "model",
                                              "created_at", "code_commit", "trace", "usage")}
                       | {"verified_at": a["review"]["verified_at"], "summary": pub["summary"],
-                         "summary_edited": pub["summary_edited"], "claims": claims, "unknowns": pub.get("unknowns", [])})
+                         "summary_edited": pub["summary_edited"], "claims": claims, "unknowns": pub.get("unknowns", []),
+                         "unknowns_edited": pub.get("unknowns_edited", False)})
     return {"schema": "avp.analysis-site/1", "groups": groups} if groups else None
 
 

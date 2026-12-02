@@ -124,3 +124,13 @@ def test_cost_estimate_and_session_cap(box):
     out = run_session(client, box, GROUP, task_text="과제", limits=Limits(session_usd=0.0001))
     assert out["stop"] == "비용 상한" and len(client.requests) == 1
     assert out["usage"]["input_tokens"] == 10_000 and out["usage"]["cost_usd_est"] == pytest.approx(0.041, abs=1e-4)
+
+
+def test_tool_exception_text_is_not_exposed(box, monkeypatch):  # 최종 검토: 예외 문장(로컬 경로)이 공개 호출 기록에 실리지 않게
+    def boom(*a, **k):
+        raise OSError("/Users/someone/secret/path.json.gz")
+
+    monkeypatch.setattr(box, "call", boom)
+    out = run_session(FakeClient([resp([tool(*LF, "tu1")]), final()]), box, GROUP, task_text="과제")
+    err = out["trace"][0]["output"]["error"]
+    assert "OSError" in err and "/Users/" not in err
