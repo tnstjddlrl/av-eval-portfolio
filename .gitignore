@@ -14,3 +14,8 @@ web/playwright-report/
 .superpowers/
 .vercel/
 .DS_Store
+# 비밀 (Claude API 키) — 절대 커밋하지 않음
+claudekey
+*.secret
+.env
+.env.*

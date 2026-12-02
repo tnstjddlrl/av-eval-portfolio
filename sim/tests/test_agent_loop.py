@@ -4,6 +4,9 @@ from dataclasses import replace
 from types import SimpleNamespace as NS
 
 import pytest
+from agent_fakes import FakeClient, tool, usage
+from agent_fakes import final as _final
+from agent_fakes import resp as _resp
 
 from avp.agent.groups import Group
 from avp.agent.loop import MODEL, Limits, estimate_usd, run_session
@@ -20,31 +23,15 @@ REPORT = {"summary": "요약", "unknowns": [],
 
 
 def _usage(i=100, o=50, cw=0, cr=0):
-    return NS(input_tokens=i, output_tokens=o, cache_creation_input_tokens=cw, cache_read_input_tokens=cr)
-
-
-def tool(name, args, tid):
-    return NS(type="tool_use", id=tid, name=name, input={**args, "purpose": f"{name} 확인"})
+    return usage(i, o, cw, cr)
 
 
 def resp(blocks, stop="tool_use", usage=None):
-    return NS(content=blocks, stop_reason=stop, model=MODEL, usage=usage or _usage())
+    return _resp(blocks, stop, usage)
 
 
 def final(report=REPORT):
-    return resp([NS(type="thinking", thinking=""), NS(type="text", text=json.dumps(report, ensure_ascii=False))],
-                stop="end_turn")
-
-
-class FakeClient:
-    def __init__(self, script):
-        self.script = list(script)
-        self.requests = []
-        self.beta = NS(messages=NS(create=self._create))
-
-    def _create(self, **kw):
-        self.requests.append({**kw, "messages": list(kw["messages"])})
-        return self.script.pop(0)
+    return _final(report)
 
 
 @pytest.fixture

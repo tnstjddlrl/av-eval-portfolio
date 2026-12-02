@@ -1,4 +1,5 @@
-"""명령줄: python -m avp {run, summary, publish, clips, release-check, fixture, mapcheck, nrt, real-scenes, ledger}"""
+"""명령줄: python -m avp {run, summary, publish, clips, release-check, fixture, mapcheck, nrt, real-scenes, ledger,
+analyze, analysis}"""
 from __future__ import annotations
 
 import argparse
@@ -66,6 +67,20 @@ def main(argv: list[str] | None = None) -> int:
     rs = sub.add_parser("real-scenes", help="실제 장면(nuScenes 변환 DB) 목록 만들기: 정지 장면 제외 → <real-dir>/<분할>/scenes.json")
     rs.add_argument("--split", required=True, choices=["dev", "test"])
     rs.add_argument("--real-dir", default="../data/nuscenes")
+
+    az = sub.add_parser("analyze", help="실패 분석 AI 에이전트: 개발용 실패 묶음마다 원인 초안을 쓴다 (Claude API, 비용 발생)")
+    az.add_argument("--data", default="../data")
+    az.add_argument("--driver", nargs="+", default=["v2"], choices=["v1", "v2"])
+    az.add_argument("--suite", nargs="+", default=["pg", "real"], choices=["pg", "real"])
+    az.add_argument("--min-scenes", type=int, default=3)
+    az.add_argument("--max-groups", type=int, default=None)
+    az.add_argument("--budget-usd", type=float, default=6.0, help="실행 전체 추정 비용 상한(달러)")
+    az.add_argument("--redo", action="store_true", help="이미 분석한 묶음도 다시")
+    az.add_argument("--dry-run", action="store_true", help="키·네트워크 없이 묶음과 최대 비용만 보기")
+
+    ans = sub.add_parser("analysis", help="실패 분석 초안: list(목록) / accept(검토 파일 반영 — 검증: 예인 것만)")
+    ans.add_argument("action", choices=["list", "accept"])
+    ans.add_argument("--data", default="../data")
 
     args = parser.parse_args(argv)
     if args.cmd == "run":
@@ -201,6 +216,67 @@ def main(argv: list[str] | None = None) -> int:
         dest = write_scene_list(real_dir, data)
         n_in = sum(s["included"] for s in data["scenes"])
         print(f"{args.split}: 포함 {n_in} · 제외 {len(data['scenes']) - n_in} → {dest}")
+    elif args.cmd == "analyze":
+        from avp.agent import analyze as an
+        from avp.agent.groups import list_groups
+        from avp.agent.loop import Limits
+
+        limits = Limits()
+        groups = list_groups(Path(args.data), drivers=tuple(args.driver), suites=tuple(args.suite),
+                             min_scenes=args.min_scenes)[:args.max_groups]
+        if args.dry_run:
+            worst = min(len(groups) * limits.session_usd, args.budget_usd)
+            print(f"묶음 {len(groups)}개 · 최대 추정 비용 ${worst:.2f} (묶음당 상한 ${limits.session_usd:.2f}, "
+                  f"예산 ${args.budget_usd:.2f})")
+            for g in groups:
+                done = " (이미 있음)" if an.analysis_path(Path(args.data), g.id).exists() else ""
+                print(f"  {g.id}  {g.suite:<4} {len(g.scene_ids):>3}장면  {g.kind}{done}")
+            return 0
+        client = an.make_client(an.REPO)
+        an.analyze_groups(client, Path(args.data), an.REPO, groups, limits=limits, budget_usd=args.budget_usd,
+                          redo=args.redo)
+    elif args.cmd == "analysis":
+        import json
+        from datetime import datetime, timedelta, timezone
+
+        from avp.agent.analyze import analysis_path, load_analyses
+        from avp.agent.review import apply_review
+
+        data = Path(args.data)
+        if args.action == "list":
+            print(f"{'id':<18}{'상태':<6}{'주장':>6}{'근거 없음':>9}{'추정 비용':>9}  묶음")
+            for a in load_analyses(data):
+                chk = (a.get("report") or {}).get("check", {})
+                print(f"{a['id']:<18}{a['status']:<6}{chk.get('claims', 0):>6}{chk.get('unsupported', 0):>9}"
+                      f"{a['usage'].get('cost_usd_est', 0):>9.2f}  {a['driver']} · {a['suite']} · {a['kind']}")
+            return 0
+        today = datetime.now(timezone(timedelta(hours=9))).date().isoformat()  # 한국 날짜
+        bad = verified = 0
+        for review in sorted((data / "analysis").glob("*.review.md")):
+            path = analysis_path(data, review.name.removesuffix(".review.md"))
+            if not path.exists():
+                print(f"✕ {review.name}: 짝이 되는 분석 파일이 없음")
+                bad += 1
+                continue
+            a = json.loads(path.read_text("utf-8"))
+            try:
+                out = apply_review(a, review.read_text("utf-8"), today)
+            except ValueError as e:
+                print(f"✕ {a['id']}: {e} — 반영하지 않음")
+                bad += 1
+                continue
+            if out["status"] != "검증됨":
+                continue
+            path.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", "utf-8")
+            verified += 1
+            pub = out["published"]
+            print(f"✔ {a['id']} 검증됨: 주장 {len(pub['claims'])}개 공개 (본인 수정 "
+                  f"{sum(c['edited'] for c in pub['claims']) + pub['summary_edited']}곳)")
+            for w in out["review"]["warnings"]:
+                print(f"  · {w}")
+        print(f"검증 반영 {verified}개, 오류 {bad}개")
+        if bad:
+            return 1
     elif args.cmd == "nrt":
         from avp import nrt as nrt_mod
 
