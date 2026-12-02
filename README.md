@@ -3,7 +3,7 @@
 시뮬레이터(MetaDrive)에서 자율주행 개발 흐름을 끝까지 돌려 보고, 그것을 평가하는 도구를 만든 웹 개발자의 포트폴리오입니다.
 
 - 사이트: https://av-eval-portfolio.vercel.app
-- v1 차선 유지(Pure Pursuit + IDM + 곡선 앞 감속)와 v2 차선 변경·회피(Frenet 후보 궤적 + 비용 선택)를 MetaDrive 합성 장면 600개(개발용 300 / 시험용 300)에서 평가하고, 결과를 브라우저 3D 재생·버전 비교·성적표·실패 분석·MetaDrive 실제 렌더링 영상으로 보여줍니다.
+- v1 차선 유지(Pure Pursuit + IDM + 곡선 앞 감속)와 v2 차선 변경·회피(Frenet 후보 궤적 + 비용 선택)를 MetaDrive 합성 장면 600개(개발용 300 / 시험용 300)와 **nuScenes 실제 도로 장면 264개**(개발용 129 / 시험용 135, 기록 재생)에서 평가하고, 결과를 브라우저 3D 재생·버전 비교·성적표·실패 분석·MetaDrive 실제 렌더링 영상으로 보여줍니다.
 
 ## 시험용 세트 결과 (버전을 확정한 뒤 실행, 숫자로만 공개)
 
@@ -17,6 +17,20 @@
 - **지도 결함**: 시험용 지도 100개 중 8개(24장면, 개발용은 12개·36장면)는 경로의 한 도로 조각에서 모든 차선 중심선 가까이(1.0m 안)를 MetaDrive 램프의 실선이 지나갑니다. 개발용의 이 36장면에서 세 운전자 모두 한 번도 도착하지 못했습니다. 점수에서 빼지 않고, 그 지점의 실선 침범을 실패 유형 "지도 결함"으로 따로 셉니다(`python -m avp mapcheck`, 결정 기록 0006).
 - v2 1.0.0은 확정 뒤 시험용을 한 번 실행했습니다. 참고선·v1은 실패 분류 항목을 채우려고 같은 버전으로 다시 실행했고, 이전 결과와 1200장면 모두 같았습니다. 시험용 결과는 성적표 숫자로만 쓰고, 원인 분석·조정은 개발용으로만 합니다.
 - 모든 운전자는 시뮬레이터의 정답 위치를 쓰므로(인식 없음), 이 숫자는 "인식이 완벽할 때"의 판단·제어 성능입니다.
+
+## 실제 도로 장면 시험용 결과 (nuScenes val 135장면, 확정 뒤 한 번, 숫자로만 공개)
+
+| | 도착 | 충돌률 (95% 구간) | 경로 이탈(4m) | 기록 종료 | 경로 진행률 | 평균 속도 |
+|---|---|---|---|---|---|---|
+| v2 1.0.0 | 66.7% | 17.8% (12~25%) | 0% | 15.6% | 79.9% | 23.0 km/h |
+| **v1 1.0.0** | **89.6%** | **6.7% (4~12%)** | 0% | 3.7% | 91.9% | 28.4 km/h |
+| 참고선 (기록 경로를 따라가는 MetaDrive IDM) | 79.3% | 11.1% (7~18%) | 2.2% | 7.4% | 88.0% | 30.6 km/h |
+| 실제 운전자 (기록 재생, 비교 기준) | 99.3% | 0.7% (0~4%) | 0% | 0% | 94.7% | 22.0 km/h |
+
+- 주변 차·보행자·물체는 기록대로 움직이고 내 차에 반응하지 않습니다. 경로는 실제 운전자가 달린 길, 시간 한도는 기록 길이(약 20초)입니다.
+- **v2는 실제 장면에서 v1보다 약합니다.** 개발용에서 찾은 원인은 두 가지입니다: 주변 차를 직진 등속으로 예측하고, 물체 크기와 상관없이 고정 폭으로 충돌을 판정합니다. 그래서 급제동하고, 반응하지 않는 기록 속 뒤차에 받힙니다(개발용 v2 충돌 25건 중 18건). v1·v2 1.0.0은 고치지 않고 그대로 재서 공개했습니다(결정 기록 0008).
+- 장면 선정: 개발용 = 공식 train에서 시드 20261202로 150, 시험용 = 공식 val 150 전부. 내 차 이동 20m 미만(정지 장면) 36개는 규칙으로 제외했습니다.
+- 데이터: nuScenes (Motional AD Inc.), CC BY-NC-SA 4.0. 가공한 결과도 같은 라이선스를 따르며, Motional은 이 프로젝트를 후원하거나 승인하지 않았습니다. 비상업 조건 해석을 확인하기 전까지 실제 장면 재생(궤적·지도)은 공개하지 않습니다(`docs/gates/nuscenes-license.md`).
 
 ## 구조
 
@@ -33,6 +47,9 @@ docs/  설계 문서, 구현 계획, 결정 기록(decisions/), 원리 자료·�
 cd sim && uv sync
 uv run python -m avp run --driver v2 --split dev --out ../data          # 개발용 세트 (reference / v1 / v2)
 uv run python -m avp run --driver v2 --split test --confirm-final ...   # 시험용: 버전 확정 때 한 번만
+# 실제 장면: sim/tools/nuscenes 에서 uv run python convert.py --split dev (nuScenes 원본 필요, 등록·약관 동의)
+uv run python -m avp real-scenes --split dev                            # 정지 장면 제외 목록
+uv run python -m avp run --driver v1 --split dev --density real         # reference / human / v1 / v2
 uv run python -m avp mapcheck --split dev --out ../data                 # 지도 결함 검사
 uv run python -m avp summary --data ../data
 uv run python -m avp clips --data ../data                               # MetaDrive 영상 (창이 열림, macOS 우회 포함)
@@ -61,4 +78,4 @@ pnpm vitest run && pnpm exec playwright test
 
 ## 데이터
 
-장면은 모두 MetaDrive가 만든 합성 지도입니다(실제 주행 데이터 없음).
+합성 장면은 MetaDrive가 시드마다 만든 지도입니다. 실제 도로 장면은 nuScenes(Motional AD Inc., CC BY-NC-SA 4.0)를 ScenarioNet으로 변환한 것이며, 원본·변환물·결과 궤적은 저장소에 넣지 않습니다.
