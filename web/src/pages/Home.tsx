@@ -87,7 +87,8 @@ function Clips({ index }: { index: IndexJson }) {
       <div className="clip-row">
         {index.clips.map((c) => (
           <figure key={`${c.driver}-${c.scene_id}`} className="clip" data-testid="clip">
-            <video src={`${dataBase()}/${c.path}`} muted loop playsInline controls preload="metadata" />
+            <video src={`${dataBase()}/${c.path}`} poster={c.poster && `${dataBase()}/${c.poster}`} muted loop playsInline controls
+              preload="metadata" />
             <figcaption>
               <a href={`/scenes/${c.scene_id}?driver=${c.driver}`}>
                 {clipCaption(c.reason, index.scenes.find((s) => s.scene_id === c.scene_id))}

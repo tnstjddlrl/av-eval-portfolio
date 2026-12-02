@@ -18,7 +18,13 @@ test('첫 화면에 MetaDrive 영상이 있다', async ({ page }) => {
   const idx = await (await page.request.get('/data/index.json')).json()
   test.skip(idx.clips.length === 0, '영상이 없는 데이터')
   await page.goto('/')
-  await expect(page.getByTestId('clip').first().locator('video')).toBeVisible()
+  const video = page.getByTestId('clip').first().locator('video')
+  await expect(video).toBeVisible()
+  // 표지(영상 끝 1초 전 프레임): 재생 전에도 검은 상자가 아니게
+  if (idx.clips[0].poster) {
+    await expect(video).toHaveAttribute('poster', /\.jpg$/)
+    expect((await page.request.get(`/data/${idx.clips[0].poster}`)).ok()).toBe(true)
+  }
 })
 
 test('장면을 열고 재생하면 시간이 흐른다', async ({ page }) => {

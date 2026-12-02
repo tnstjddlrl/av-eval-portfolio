@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import subprocess
 from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime, timezone
@@ -63,6 +64,22 @@ def improvements(rows: Sequence[dict]) -> list[dict]:
                         "arrived": {"value": rate(a, lambda o: o == "arrived") - rate(b, lambda o: o == "arrived")},
                         "route_completion": {"value": mean_rc(a) - mean_rc(b)}})
     return out
+
+
+def _poster(src: Path, dst: Path) -> bool:
+    """영상 끝 1초 전 프레임을 표지(JPEG)로 뽑는다 — 첫 화면 영상이 재생 전 검은 상자로 보이지 않게.
+
+    실패 장면 영상은 끝(충돌·이탈) 직전이 가장 많은 것을 보여 준다. ffmpeg가 없거나 실패하면 False(표지 없이 영상만 싣는다).
+    """
+    if shutil.which("ffmpeg") is None:
+        return False
+    for seek in (["-sseof", "-1"], []):  # 1초보다 짧은 영상이면 첫 프레임
+        r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *seek, "-i", str(src), "-frames:v", "1",
+                            "-vf", "scale='min(800,iw)':-2", "-q:v", "5", str(dst)], capture_output=True)
+        if r.returncode == 0 and dst.exists() and dst.stat().st_size > 0:
+            return True
+    dst.unlink(missing_ok=True)
+    return False
 
 
 def _prepare_out(out_dir: Path) -> None:
@@ -190,7 +207,11 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
             rel = f"clips/{c['driver']}/{c['scene_id']}.mp4"
             (out_dir / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, out_dir / rel)
-            clips.append({"driver": c["driver"], "scene_id": c["scene_id"], "reason": c["reason"], "path": rel})
+            clip = {"driver": c["driver"], "scene_id": c["scene_id"], "reason": c["reason"], "path": rel}
+            poster = rel.removesuffix(".mp4") + ".jpg"
+            if _poster(src, out_dir / poster):
+                clip["poster"] = poster
+            clips.append(clip)
     index = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "drivers": [{"name": d, "version": c.most_common(1)[0][0], "label": LABELS.get(d, d)}

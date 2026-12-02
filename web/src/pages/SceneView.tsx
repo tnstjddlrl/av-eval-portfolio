@@ -162,7 +162,8 @@ export default function SceneView() {
             ))}
             {view === 'clip' && clip ? (
               <figure className="clip big">
-                <video src={`${dataBase()}/${clip.path}`} controls muted playsInline preload="metadata" />
+                <video src={`${dataBase()}/${clip.path}`} poster={clip.poster && `${dataBase()}/${clip.poster}`} controls muted playsInline
+                  preload="metadata" />
                 <figcaption>MetaDrive가 직접 렌더링한 화면 (장면 마지막 최대 30초)</figcaption>
               </figure>
             ) : (

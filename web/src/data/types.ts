@@ -78,7 +78,8 @@ export interface IndexJson {
     source_scene?: string
   }[]
   /** MetaDrive가 직접 렌더링한 영상 (규칙으로 고른 장면, 기록과 일치 검사 통과한 것만) */
-  clips: { driver: string; scene_id: string; reason: string; path: string }[]
+  /** poster = 영상 끝 1초 전 프레임(JPEG). 공개 묶음을 만든 곳에 ffmpeg가 없으면 없음 */
+  clips: { driver: string; scene_id: string; reason: string; path: string; poster?: string }[]
 }
 
 export interface Interval {

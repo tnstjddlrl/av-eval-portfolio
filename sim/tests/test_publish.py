@@ -2,6 +2,7 @@
 import hashlib
 import json
 import shutil
+import subprocess
 
 import pytest
 
@@ -355,3 +356,38 @@ def test_fixture_bundle_has_analysis(tmp_path):
     sids = {s["scene_id"] for s in index["scenes"]}
     assert g["verified_at"] and all(c["supported"] for c in g["claims"])
     assert any(e["scene_id"] in sids and e["t"] is not None for c in g["claims"] for e in c["evidence"])
+
+
+def _clip_setup(tmp_path, make_video: bool):
+    write_fixture_dataset(tmp_path / "site")
+    data = as_data_dir(tmp_path / "site", tmp_path / "data")
+    mp4 = data / "clips" / "v1" / "fixture-dev-mid-00001.mp4"
+    mp4.parent.mkdir(parents=True)
+    if make_video:
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10",
+                        "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(mp4)], check=True)
+    else:
+        mp4.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    sha = hashlib.sha256((data / "runs" / "v1" / "fixture-dev-mid-00001.json.gz").read_bytes()).hexdigest()
+    (data / "clips" / "clips.json").write_text(json.dumps([
+        {"driver": "v1", "scene_id": "fixture-dev-mid-00001", "reason": "첫 차량 충돌", "episode_sha256": sha}],
+        ensure_ascii=False))
+    return data
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg 없음")
+def test_clip_poster_is_a_frame_near_the_end(tmp_path):  # 영상 표지: 첫 화면 영상이 검은 상자로 보이지 않게
+    build_site_data(_clip_setup(tmp_path, make_video=True), tmp_path / "out")
+    clip = json.loads((tmp_path / "out/index.json").read_text())["clips"][0]
+    assert clip["poster"] == "clips/v1/fixture-dev-mid-00001.jpg"
+    assert (tmp_path / "out" / clip["poster"]).read_bytes()[:2] == b"\xff\xd8"  # JPEG
+
+
+def test_no_ffmpeg_means_clip_without_poster(tmp_path, monkeypatch):  # Review Focus 4
+    import avp.publish as publish
+
+    monkeypatch.setattr(publish.shutil, "which", lambda name: None)
+    build_site_data(_clip_setup(tmp_path, make_video=False), tmp_path / "out")
+    clip = json.loads((tmp_path / "out/index.json").read_text())["clips"][0]
+    assert "poster" not in clip and (tmp_path / "out" / clip["path"]).exists()
+    assert not list((tmp_path / "out/clips/v1").glob("*.jpg"))
