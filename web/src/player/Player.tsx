@@ -4,6 +4,7 @@ import type { EpisodeJson, MapJson } from '../data/types'
 import { t as tr } from '../i18n'
 import { Loading } from '../ui/Loading'
 import { LineChart } from './LineChart'
+import { maxOthers } from './scene-math'
 import { Timeline } from './Timeline'
 import { usePlayback } from './usePlayback'
 import { WebGLBoundary, webglAvailable } from './WebGLBoundary'
@@ -44,6 +45,7 @@ export function Player({ map, ep, label = ep.meta.driver, compare, autoplay = fa
     if (loop && !pb.playing && pb.t >= duration && duration > 0) play()
   }, [loop, pb.playing, pb.t, duration, play])
 
+  const capacity = useMemo(() => maxOthers(ep), [ep])
   const pose = poseAt(ep, pb.t)
   const plan = ep.frames.plan[pose.frameIndex] ?? null
   const cpose = compare ? poseAt(compare.ep, pb.t) : null
@@ -63,7 +65,7 @@ export function Player({ map, ep, label = ep.meta.driver, compare, autoplay = fa
         {gl ? (
           <WebGLBoundary>
             <Suspense fallback={<Loading />}>
-              <Scene3D map={map} ego={pose.ego} others={pose.others} plan={plan} ghost={ghost} follow={follow} onUserMove={() => setFollow(false)} />
+              <Scene3D map={map} ego={pose.ego} others={pose.others} capacity={capacity} plan={plan} ghost={ghost} follow={follow} onUserMove={() => setFollow(false)} />
             </Suspense>
           </WebGLBoundary>
         ) : (
