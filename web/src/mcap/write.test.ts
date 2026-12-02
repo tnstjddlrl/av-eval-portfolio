@@ -42,3 +42,13 @@ test('긴 에피소드도 빠르고 크지 않다', async () => { // Review Focu
   expect(performance.now() - t0).toBeLessThan(3000)
   expect(bytes.byteLength).toBeLessThan(15 * 1024 * 1024)
 })
+
+test('메타데이터 레코드가 다시 읽힌다', async () => {
+  const bytes = await writeMcap(episodeMessages(planEpisode(), smallMap(), INFO), {
+    metadata: [{ name: 'avp', entries: { code_commit: 'abc1234' } }, { name: 'nuscenes-license', entries: { license: 'CC BY-NC-SA 4.0' } }],
+  })
+  const r = await McapIndexedReader.Initialize({ readable: new TempBuffer(bytes) })
+  const got: Record<string, Record<string, string>> = {}
+  for await (const m of r.readMetadata()) got[m.name] = Object.fromEntries(m.metadata)
+  expect(got).toEqual({ avp: { code_commit: 'abc1234' }, 'nuscenes-license': { license: 'CC BY-NC-SA 4.0' } })
+})

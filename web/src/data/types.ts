@@ -120,8 +120,8 @@ export interface ScorecardJson {
 }
 
 export interface RealSummary {
-  /** numbers = 성적표 숫자만 공개(궤적·지도 없음), full = 장면 재생까지 */
-  mode: 'numbers' | 'full'
+  /** numbers = 성적표 숫자만, test = 시험용 장면만 재생 공개, full = 전부 재생 공개 */
+  mode: 'numbers' | 'test' | 'full'
   splits: Partial<Record<Split, { included: number; excluded: number; human_not_arrived: number }>>
   /** 개발용 실패 유형 수: 운전자 → 유형 → 수 */
   failure_kinds: Record<string, Record<string, number>>

@@ -78,3 +78,15 @@ def test_license_line_must_say_yes_exactly(tmp_path):  # 최종 검토: '예정'
     _add_real_episode(repo)
     (repo / "docs/gates/nuscenes-license.md").write_text("공개 확인: 예정 (메일 대기)\n", "utf-8")
     assert any("nuScenes 실제 장면" in p for p in release_problems(repo))
+
+
+def test_release_enforces_test_only_scope(tmp_path):  # 약관 기록의 공개 범위(시험용)를 넘는 파일을 막는다
+    repo = make_repo(tmp_path)
+    (repo / "docs/gates/nuscenes-license.md").write_text("공개 확인: 예 (2026-12-02)\n공개 범위: 시험용\n", "utf-8")
+    test_ep = repo / "web/public/data/episodes/v2/test-real-00103.json.gz"
+    test_ep.parent.mkdir(parents=True, exist_ok=True)
+    test_ep.write_bytes(b"x")
+    assert not any("nuScenes" in p for p in release_problems(repo))
+    (repo / "web/public/data/maps").mkdir(parents=True, exist_ok=True)
+    (repo / "web/public/data/maps/dev-real-00061.json.gz").write_bytes(b"x")
+    assert any("공개 범위" in p for p in release_problems(repo))

@@ -13,6 +13,8 @@ from pathlib import Path
 GATES = ("stage1-g1-v1.md", "stage1-g2-evaluation.md", "stage1-g3-web.md")
 PASS_LINE = re.compile(r"^통과:\s*\d{4}-\d{2}-\d{2}", re.MULTILINE)
 LICENSE_OK = re.compile(r"^공개 확인:\s*예(?![가-힣])", re.MULTILINE)  # '예정'·'예외'는 통과 아님
+SCOPE_TEST = re.compile(r"^공개 범위:\s*시험용", re.MULTILINE)
+REAL_SCOPE = "nuScenes 개발용 장면 궤적·지도가 공개 묶음에 있음 — 약관 기록의 공개 범위는 시험용"
 REAL_LEAK = ("nuScenes 실제 장면 궤적·지도가 공개 묶음에 있음 — 약관 확인 기록(docs/gates/nuscenes-license.md "
              "'공개 확인: 예') 없이 배포 불가")
 SELF_CLAIM = "설명 글은 본인이"
@@ -38,8 +40,14 @@ def release_problems(repo_root: Path) -> list[str]:
     has_real = (any(site.glob("episodes/*/*-real-*.json.gz")) or any(site.glob("maps/*-real-*.json.gz"))
                 or any(s.get("density") == "real" for s in idx.get("scenes", [])))
     lic = root / "docs/gates/nuscenes-license.md"
-    if has_real and not (lic.exists() and LICENSE_OK.search(lic.read_text("utf-8"))):
+    lic_text = lic.read_text("utf-8") if lic.exists() else ""
+    if has_real and not LICENSE_OK.search(lic_text):
         problems.append(REAL_LEAK)
+    elif has_real and SCOPE_TEST.search(lic_text):
+        dev_real = (any(site.glob("episodes/*/dev-real-*.json.gz")) or any(site.glob("maps/dev-real-*.json.gz"))
+                    or any(s.get("density") == "real" and s.get("split") != "test" for s in idx.get("scenes", [])))
+        if dev_real:
+            problems.append(REAL_SCOPE)
     for d in idx.get("drivers", []):
         if d.get("version", "").endswith("-dev"):
             problems.append(f"확정되지 않은 버전: {d['name']} {d['version']} (-dev)")

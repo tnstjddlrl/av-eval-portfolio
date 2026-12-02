@@ -34,8 +34,9 @@ def main(argv: list[str] | None = None) -> int:
     publish.add_argument("--data", default="../data")
     publish.add_argument("--out", default="../web/public/data")
     publish.add_argument("--others-hz", type=float, default=None, help="공개용 사본의 주변 차 기록 주기(Hz)")
-    publish.add_argument("--real", choices=["numbers", "full"], default="numbers",
-                         help="실제 장면(nuScenes): numbers = 성적표 숫자만(기본), full = 궤적·지도까지(약관 확인 기록 필요)")
+    publish.add_argument("--real", choices=["numbers", "test", "full"], default="numbers",
+                         help="실제 장면(nuScenes) 재생 공개 범위: numbers = 숫자만(기본), test = 시험용만, full = 전부 "
+                              "(test·full은 약관 확인 기록 필요)")
 
     clips = sub.add_parser("clips", help="규칙으로 고른 장면을 MetaDrive 화면으로 렌더링해 영상 만들기 (창이 열림)")
     clips.add_argument("--data", default="../data")

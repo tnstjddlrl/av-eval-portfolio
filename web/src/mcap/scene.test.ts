@@ -2,7 +2,7 @@ import { FrameTransform, Log, SceneUpdate } from '@foxglove/schemas/jsonschema'
 import Ajv from 'ajv'
 import { expect, test } from 'vitest'
 import { crashEpisode, headingEpisode, pedestrianEpisode, planEpisode, smallMap, thinnedEpisode, twoFrameEpisode } from '../test-episodes'
-import { EGO_STATE_SCHEMA, episodeMessages } from './scene'
+import { EGO_STATE_SCHEMA, episodeMessages, episodeMetadata } from './scene'
 
 const INFO = { sceneId: 't', driverLabel: 'v2', outcomeText: '도착' }
 type Entity = { id: string; cubes: { pose: { position: { x: number } }; color: { r: number; g: number; b: number } }[] }
@@ -73,4 +73,17 @@ test('모든 메시지가 Foxglove 스키마를 통과한다', () => {
     const ok = validators[m.schema](m.data)
     expect(ok, `${m.topic}: ${JSON.stringify(validators[m.schema].errors)}`).toBe(true)
   }
+})
+
+test('메타데이터: 기록 출처(버전·커밋), 실제 장면이면 nuScenes 라이선스도', () => {
+  const pg = episodeMetadata(planEpisode())
+  expect(pg.map((m) => m.name)).toEqual(['avp'])
+  expect(pg[0].entries).toMatchObject({ scene_id: 't', driver: 'v1', driver_version: 'x', code_commit: 'x', metadrive_version: '0.4.3' })
+  const ep = planEpisode()
+  const real = episodeMetadata({ ...ep, meta: { ...ep.meta, density: 'real', location: 'boston-seaport', source_scene: 'scene-0103' } })
+  const lic = real.find((m) => m.name === 'nuscenes-license')!
+  expect(lic.entries.license).toBe('CC BY-NC-SA 4.0')
+  expect(lic.entries.license_url).toBe('https://creativecommons.org/licenses/by-nc-sa/4.0/')
+  expect(lic.entries.source_scene).toBe('scene-0103')
+  expect(lic.entries.notice).toMatch(/Motional은 이 파일을 후원하거나 승인하지 않았습니다/)
 })

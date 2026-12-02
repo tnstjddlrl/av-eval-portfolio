@@ -143,3 +143,36 @@ export function episodeMessages(
   const order = (m: McapMessage) => TOPIC_ORDER.indexOf(m.topic)
   return out.sort((a, b) => (a.logTime < b.logTime ? -1 : a.logTime > b.logTime ? 1 : order(a) - order(b)))
 }
+
+export interface McapMetadata {
+  name: string
+  entries: Record<string, string>
+}
+
+/** MCAP 메타데이터: 어느 기록(버전·커밋)에서 나왔는지, 실제 장면이면 nuScenes 출처·라이선스(CC BY-NC-SA는 표기를 요구). */
+export function episodeMetadata(ep: EpisodeJson): McapMetadata[] {
+  const m = ep.meta
+  const out: McapMetadata[] = [{
+    name: 'avp',
+    entries: {
+      scene_id: m.scene_id, split: m.split, driver: m.driver, driver_version: m.driver_version,
+      code_commit: m.code_commit, metadrive_version: m.metadrive_version, outcome: ep.outcome,
+      site: 'https://av-eval-portfolio.vercel.app',
+    },
+  }]
+  if (m.density === 'real') {
+    out.push({
+      name: 'nuscenes-license',
+      entries: {
+        source: 'nuScenes (Motional AD Inc.)',
+        source_scene: m.source_scene ?? '',
+        location: m.location ?? '',
+        license: 'CC BY-NC-SA 4.0',
+        license_url: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+        terms_url: 'https://www.nuscenes.org/terms-of-use',
+        notice: '이 파일은 nuScenes를 가공한 것이며 같은 라이선스를 따릅니다. Motional은 이 파일을 후원하거나 승인하지 않았습니다.',
+      },
+    })
+  }
+  return out
+}

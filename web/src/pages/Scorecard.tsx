@@ -68,6 +68,12 @@ function RealSection({ split, groups, labels, real }: {
     <section className="real-section">
       <h3>실제 도로 장면 (nuScenes · 기록 재생)</h3>
       <p className="note">{t('scorecard.realNote')}</p>
+      {real && real.mode !== 'numbers' && (
+        <p className="note">
+          {real.mode === 'test' ? '시험용 실제 장면은 ' : '실제 장면은 '}
+          <a href="/scenes">장면 목록</a>에서 재생하고 MCAP으로 받을 수 있습니다{real.mode === 'test' ? '(개발용은 숫자만).' : '.'}
+        </p>
+      )}
       {c && (
         <p className="note">
           포함 {c.included}장면 · 정지 장면 {c.excluded}개 제외 · 실제 운전자 기록 재생이 도착하지 못한 장면{' '}

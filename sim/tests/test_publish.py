@@ -271,3 +271,21 @@ def test_real_scene_never_gets_generated_map_defect_flag(tmp_path):
     idx = json.loads((tmp_path / "site" / "index.json").read_text())
     real = next(s for s in idx["scenes"] if s["scene_id"] == "dev-real-00001")
     assert "map_blocked" not in real
+
+
+def test_test_mode_publishes_only_test_real_scenes(tmp_path):  # 사용자 결정(2026-12-02): 시험용만 재생 공개
+    from avp.frames import episode_to_json, map_to_json, write_gz_json
+    from avp.fixtures import _road_map
+
+    data = _data_with_real(tmp_path)  # 개발용 실제 장면 dev-real-00061
+    ep = _real_episode("v2", "arrived", scene="scene-0103", number=103, split="test")
+    write_gz_json(episode_to_json(ep), data / "runs" / "v2" / f"{ep.meta.scene_id}.json.gz")
+    write_gz_json(map_to_json(_road_map(40.0)), data / "maps" / f"{ep.meta.scene_id}.json.gz")
+    build_site_data(data, tmp_path / "site", real_mode="test")
+    site = tmp_path / "site"
+    assert (site / "episodes/v2/test-real-00103.json.gz").exists() and (site / "maps/test-real-00103.json.gz").exists()
+    assert not list(site.glob("episodes/*/dev-real-*")) and not list(site.glob("maps/dev-real-*"))
+    idx = json.loads((site / "index.json").read_text())
+    assert [s["scene_id"] for s in idx["scenes"] if s["density"] == "real"] == ["test-real-00103"]
+    sc = json.loads((site / "scorecard.json").read_text())
+    assert sc["real"]["mode"] == "test" and any(g["density"] == "real" and g["split"] == "dev" for g in sc["groups"])

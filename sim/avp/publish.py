@@ -108,8 +108,10 @@ def _real_block(rows: Sequence[dict], failures: dict, data_dir: Path, real_mode:
 
 
 def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = None,
-                    real_mode: Literal["numbers", "full"] = "numbers") -> None:
-    """real_mode="numbers"(기본): 실제 장면은 성적표 숫자만 싣고 궤적·지도는 싣지 않는다(nuScenes 약관 확인 전, 0008)."""
+                    real_mode: Literal["numbers", "test", "full"] = "numbers") -> None:
+    """실제 장면(nuScenes) 공개 범위. 숫자(성적표)는 늘 싣고, 궤적·지도·장면 목록은:
+    numbers(기본) = 싣지 않음, test = 시험용 장면만(2026-12-02 사용자 결정), full = 전부. 결정 기록 0008.
+    """
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     episodes = sorted(data_dir.glob("runs/*/*.json.gz"))
     _prepare_out(out_dir)
@@ -121,8 +123,8 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
                      "outcome": ep["outcome"], **ep["metrics"]})
         versions.setdefault(m["driver"], Counter())[m["driver_version"]] += 1
         failures[(m["driver"], m["scene_id"])] = ep.get("failure")
-        if m["density"] == "real" and real_mode != "full":
-            continue  # 숫자만: 장면 목록·재생 파일에 넣지 않는다
+        if m["density"] == "real" and not (real_mode == "full" or (real_mode == "test" and m["split"] == "test")):
+            continue  # 공개 범위 밖: 장면 목록·재생 파일에 넣지 않는다(성적표 숫자에는 위에서 이미 들어감)
         sc = scenes.setdefault(m["scene_id"], {"scene_id": m["scene_id"], "split": m["split"],
                                                "density": m["density"], "seed": m["seed"], "results": {}})
         if m["density"] == "real":

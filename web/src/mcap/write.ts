@@ -2,7 +2,7 @@
 // 압축은 하지 않는다: 브라우저에 압축기를 싣지 않기 위해서다(결정 기록 0009). MCAP 형식상 압축 없는 청크도 정상이다.
 import { FrameTransform, Log, SceneUpdate } from '@foxglove/schemas/jsonschema'
 import { McapWriter, TempBuffer } from '@mcap/core'
-import { EGO_STATE_SCHEMA, type McapMessage, type SchemaName } from './scene'
+import { EGO_STATE_SCHEMA, type McapMessage, type McapMetadata, type SchemaName } from './scene'
 
 const SCHEMAS: Record<SchemaName, object> = {
   'foxglove.SceneUpdate': SceneUpdate,
@@ -11,7 +11,10 @@ const SCHEMAS: Record<SchemaName, object> = {
   'avp.EgoState': EGO_STATE_SCHEMA,
 }
 
-export async function writeMcap(messages: McapMessage[], library = 'av-eval-portfolio'): Promise<Uint8Array> {
+export async function writeMcap(
+  messages: McapMessage[],
+  { library = 'av-eval-portfolio', metadata = [] }: { library?: string; metadata?: McapMetadata[] } = {},
+): Promise<Uint8Array> {
   const buffer = new TempBuffer()
   const writer = new McapWriter({ writable: buffer })
   await writer.start({ profile: '', library })
@@ -31,6 +34,7 @@ export async function writeMcap(messages: McapMessage[], library = 'av-eval-port
     }
     await writer.addMessage({ channelId: ch.id, sequence: ch.seq++, logTime: m.logTime, publishTime: m.logTime, data: enc.encode(JSON.stringify(m.data)) })
   }
+  for (const md of metadata) await writer.addMetadata({ name: md.name, metadata: new Map(Object.entries(md.entries)) })
   await writer.end()
   return buffer.get()
 }
