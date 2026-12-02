@@ -1,0 +1,138 @@
+"""실패 분석 에이전트의 도구 상자: 결과 파일 조회 도구 6개와 개발용 실패 묶음 (결정 기록 0011)."""
+import math
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from avp.agent.groups import list_groups
+from avp.agent.tools import EGO_SIZE, MAX_ROWS, ToolBox, ToolError
+from avp.failure import MAP_BLOCKED
+from avp.fixtures import _episode
+from avp.frames import Agent, Ego, Episode, EpisodeMeta, Frame, episode_to_json, write_gz_json
+
+
+def _write_ep(data: Path, ep: Episode) -> None:
+    write_gz_json(episode_to_json(ep), data / "runs" / ep.meta.driver / f"{ep.meta.scene_id}.json.gz")
+
+
+def _failed(sid: str, split: str, seed: int, kind: str, driver: str = "v2", n: int = 30) -> Episode:
+    ep = _episode(sid, split, "mid", seed, driver, n, 2, "crash_vehicle")
+    return replace(ep, failure={"kind": kind, "block": "S"})
+
+
+def _custom(data: Path, frames: list[Frame], sid: str = "dev-mid-00007", split: str = "dev") -> None:
+    meta = EpisodeMeta(scene_id=sid, split=split, density="mid", seed=7, driver="v2", driver_version="1.0.0",
+                       dt=0.1, metadrive_version="0.4.3", code_commit="abc1234")
+    _write_ep(data, Episode(meta=meta, frames=tuple(frames), outcome="crash_vehicle",
+                            metrics={"route_completion": 0.5, "duration_s": len(frames) * 0.1},
+                            failure={"kind": "앞차 추돌", "block": "S"}))
+
+
+def test_specs_are_strict_and_ordered(tmp_path):
+    specs = ToolBox(tmp_path).specs()
+    assert [s["name"] for s in specs] == ["list_failures", "scene_summary", "timeseries", "surroundings",
+                                          "plan_at", "compare_drivers"]
+    for s in specs:
+        assert s["strict"] is True
+        assert s["input_schema"]["additionalProperties"] is False
+        assert "purpose" in s["input_schema"]["required"]
+        assert set(s["input_schema"]["required"]) == set(s["input_schema"]["properties"])
+
+
+def test_list_groups_dev_only_and_excludes_map_defect(tmp_path):
+    data = tmp_path / "data"
+    for i in range(3):
+        _write_ep(data, _failed(f"dev-mid-0000{i}", "dev", i, "앞차 추돌"))
+        _write_ep(data, _failed(f"dev-mid-0001{i}", "dev", 10 + i, MAP_BLOCKED))
+        _write_ep(data, _failed(f"test-mid-1000{i}", "test", 10000 + i, "앞차 추돌"))
+    groups = list_groups(data)
+    assert [(g.driver, g.suite, g.kind, len(g.scene_ids)) for g in groups] == [("v2", "pg", "앞차 추돌", 3)]
+    assert groups[0].id.startswith("v2-pg-") and groups[0].driver_version == "1.0.0-dev"
+
+
+def test_test_split_scene_is_refused(tmp_path):  # Review Focus 3
+    data = tmp_path / "data"
+    _write_ep(data, _failed("test-mid-10000", "test", 10000, "앞차 추돌"))
+    box = ToolBox(data)
+    with pytest.raises(ToolError, match="시험용"):
+        box.call("scene_summary", {"driver": "v2", "scene_id": "test-mid-10000", "purpose": "x"}, "c1")
+    with pytest.raises(ToolError, match="시험용"):
+        box.call("compare_drivers", {"scene_id": "test-mid-10000", "purpose": "x"}, "c2")
+
+
+def test_unknown_scene_is_an_error(tmp_path):
+    with pytest.raises(ToolError, match="없는 장면"):
+        ToolBox(tmp_path).call("scene_summary", {"driver": "v2", "scene_id": "dev-mid-99999", "purpose": "x"}, "c1")
+
+
+def test_timeseries_clips_range_and_caps_rows(tmp_path):  # Review Focus 2
+    data = tmp_path / "data"
+    _write_ep(data, _failed("dev-mid-00001", "dev", 1, "앞차 추돌", n=100))
+    box = ToolBox(data)
+    out = box.call("timeseries", {"driver": "v2", "scene_id": "dev-mid-00001", "t_from": -5, "t_to": 1e6,
+                                  "step": 0.01, "purpose": "x"}, "c1")
+    rows = out["rows"]
+    assert out["call_id"] == "c1" and out["scene_id"] == "dev-mid-00001" and out["driver"] == "v2"
+    assert len(rows) <= MAX_ROWS and rows[0]["t"] >= 0 and rows[-1]["t"] <= 9.9 and out["truncated"] is True
+    swapped = box.call("timeseries", {"driver": "v2", "scene_id": "dev-mid-00001", "t_from": 5.0, "t_to": 4.0,
+                                      "step": 0.5, "purpose": "x"}, "c2")
+    assert [r["t"] for r in swapped["rows"]] == [4.0, 4.5, 5.0] and swapped["truncated"] is False
+
+
+def test_surroundings_in_ego_frame(tmp_path):
+    data = tmp_path / "data"
+    ego = Ego(x=0.0, y=0.0, heading=math.pi / 2, speed=5.0, steer=0.0, throttle=0.0)
+    others = (Agent(id=1, x=0.0, y=10.0, heading=math.pi / 2, length=4.5, width=1.85, speed=3.0),
+              Agent(id=2, x=-3.0, y=0.0, heading=math.pi / 2, length=4.5, width=1.85, speed=5.0))
+    _custom(data, [Frame(t=i * 0.1, ego=ego, others=others, plan=None) for i in range(5)])
+    out = ToolBox(data).call("surroundings", {"driver": "v2", "scene_id": "dev-mid-00007", "t": 0.2,
+                                              "purpose": "x"}, "c1")
+    by_id = {o["id"]: o for o in out["objects"]}
+    assert by_id[1]["ahead_m"] == pytest.approx(10.0, abs=0.01) and by_id[1]["left_m"] == pytest.approx(0.0, abs=0.01)
+    assert by_id[2]["ahead_m"] == pytest.approx(0.0, abs=0.01) and by_id[2]["left_m"] == pytest.approx(3.0, abs=0.01)
+    assert by_id[1]["closing_mps"] == pytest.approx(2.0, abs=0.01)  # 내가 5, 앞차가 3 → 2 m/s로 가까워짐
+    assert out["objects"][0]["id"] == 2  # 외곽 간격순: 옆 차(간격 ≈ 1.15m)가 앞 차(≈ 5.5m)보다 가깝다
+
+
+def test_accel_from_speed(tmp_path):
+    data = tmp_path / "data"
+    frames = [Frame(t=i * 0.1, ego=Ego(x=float(i), y=0.0, heading=0.0, speed=20.0 - i, steer=0.0, throttle=-1.0),
+                    others=(), plan=None) for i in range(10)]
+    _custom(data, frames)
+    out = ToolBox(data).call("timeseries", {"driver": "v2", "scene_id": "dev-mid-00007", "t_from": 0.3, "t_to": 0.5,
+                                            "step": 0.1, "purpose": "x"}, "c1")
+    assert [r["accel"] for r in out["rows"]] == [-10.0, -10.0, -10.0]
+    summary = ToolBox(data).call("scene_summary", {"driver": "v2", "scene_id": "dev-mid-00007", "purpose": "x"}, "c2")
+    assert summary["hardest_brake"]["accel"] == -10.0 and summary["end"]["speed"] == 11.0
+
+
+def test_plan_at_and_compare_drivers(tmp_path):
+    data = tmp_path / "data"
+    for drv in ("v1", "v2"):
+        _write_ep(data, _failed("dev-mid-00001", "dev", 1, "앞차 추돌", driver=drv))
+    box = ToolBox(data)
+    plan = box.call("plan_at", {"driver": "v2", "scene_id": "dev-mid-00001", "t": 1.0, "purpose": "x"}, "c1")
+    assert plan["has_plan"] is True and len(plan["points"]) <= 20 and plan["points"][-1][0] > 15.0
+    cmp = box.call("compare_drivers", {"scene_id": "dev-mid-00001", "purpose": "x"}, "c2")
+    assert set(cmp["results"]) == {"v1", "v2"} and cmp["results"]["v1"]["failure_kind"] == "앞차 추돌"
+
+
+def test_list_failures_counts_and_lists(tmp_path):
+    data = tmp_path / "data"
+    for i in range(3):
+        _write_ep(data, _failed(f"dev-mid-0000{i}", "dev", i, "앞차 추돌"))
+    _write_ep(data, _failed("dev-mid-00009", "dev", 9, "측면 충돌"))
+    box = ToolBox(data)
+    out = box.call("list_failures", {"driver": "v2", "suite": "pg", "kind": "앞차 추돌", "purpose": "x"}, "c1")
+    assert out["n_dev_scenes"] == 4 and out["n_failures"] == 3 and len(out["scenes"]) == 3
+    assert out["by_block"] == {"S": 3} and out["truncated"] is False
+    allk = box.call("list_failures", {"driver": "v2", "suite": "pg", "kind": "", "purpose": "x"}, "c2")
+    assert allk["by_kind"] == {"앞차 추돌": 3, "측면 충돌": 1}
+
+
+@pytest.mark.metadrive
+def test_ego_size_matches_metadrive():
+    from metadrive.component.vehicle.vehicle_type import DefaultVehicle
+
+    assert EGO_SIZE == (DefaultVehicle.DEFAULT_LENGTH, DefaultVehicle.DEFAULT_WIDTH)
