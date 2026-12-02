@@ -7,12 +7,28 @@
     "route_completion_mean": 0.7711,
     "timeout": 2
   },
+  "v1-real": {
+    "arrived": 4,
+    "crash": 0,
+    "n": 6,
+    "out_of_road": 0,
+    "route_completion_mean": 0.9378,
+    "timeout": 2
+  },
   "v2": {
     "arrived": 24,
     "crash": 3,
     "n": 30,
     "out_of_road": 1,
     "route_completion_mean": 0.9182,
+    "timeout": 2
+  },
+  "v2-real": {
+    "arrived": 1,
+    "crash": 3,
+    "n": 6,
+    "out_of_road": 0,
+    "route_completion_mean": 0.5936,
     "timeout": 2
   }
 }

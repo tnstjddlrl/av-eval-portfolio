@@ -1,5 +1,5 @@
 """회귀 시험(NRT): 개발용 일부 장면 결과를 커밋된 기준값과 비교."""
-from avp.nrt import compare
+from avp.nrt import compare, load_baseline
 
 BASE = {"v2": {"n": 30, "arrived": 20, "crash": 5, "out_of_road": 3, "timeout": 2, "route_completion_mean": 0.85}}
 
@@ -55,3 +55,17 @@ def test_cli_exit_code_and_update(tmp_path, capsys):
     assert json.loads(base.read_text("utf-8")) == worse
     with patch("avp.nrt.run_nrt", return_value=worse):
         assert main(["nrt", "--baseline", str(base)]) == 0
+
+
+def test_baseline_has_real_sample_for_each_driver():
+    b = load_baseline()
+    assert b["v1-real"]["n"] == 6 and b["v2-real"]["n"] == 6
+
+
+def test_run_nrt_adds_real_keys(monkeypatch):
+    import avp.nrt as nrt
+
+    monkeypatch.setattr("avp.runner.run_suite", lambda *a, **k: [])
+    monkeypatch.setattr("avp.runner.run_real_suite", lambda *a, **k: [])
+    out = nrt.run_nrt(drivers=("v1",), real=True)
+    assert set(out) == {"v1", "v1-real"}

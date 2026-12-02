@@ -16,24 +16,37 @@ from avp.sim.env import DENSITY
 BASELINE = Path(__file__).resolve().parent.parent / "nrt" / "baseline.json"
 
 
-def run_nrt(drivers: Sequence[str] = ("v1", "v2"), limit: int = 10, workers: int = 4) -> dict:
-    """개발용 세 교통량 × 앞에서 limit개 시드. 운전자별 결과 수와 완주율 평균."""
-    from avp.runner import run_suite
+def _summary(paths) -> dict:
+    eps = [read_gz_json(p) for p in paths]
+    oc = [e["outcome"] for e in eps]
+    return {
+        "n": len(eps),
+        "arrived": oc.count("arrived"),
+        "crash": oc.count("crash_vehicle") + oc.count("crash_object"),
+        "out_of_road": oc.count("out_of_road"),
+        "timeout": oc.count("timeout"),
+        "route_completion_mean": round(sum(e["metrics"]["route_completion"] for e in eps) / max(1, len(eps)), 4),
+    }
+
+
+def run_nrt(drivers: Sequence[str] = ("v1", "v2"), limit: int = 10, workers: int = 4, real: bool = True) -> dict:
+    """개발용 세 교통량 × 앞에서 limit개 시드. 운전자별 결과 수와 완주율 평균.
+
+    real=True면 "<운전자>-real"도: MetaDrive 내장 nuScenes 예제 중 mini_train 이동 장면 6개(시험용 val 장면 제외).
+    """
+    from avp.runner import run_real_suite, run_suite
 
     out: dict[str, dict] = {}
     with tempfile.TemporaryDirectory() as tmp:
         for drv in drivers:
-            paths = run_suite(drv, "dev", list(DENSITY), Path(tmp), workers=workers, limit=limit)
-            eps = [read_gz_json(p) for p in paths]
-            oc = [e["outcome"] for e in eps]
-            out[drv] = {
-                "n": len(eps),
-                "arrived": oc.count("arrived"),
-                "crash": oc.count("crash_vehicle") + oc.count("crash_object"),
-                "out_of_road": oc.count("out_of_road"),
-                "timeout": oc.count("timeout"),
-                "route_completion_mean": round(sum(e["metrics"]["route_completion"] for e in eps) / max(1, len(eps)), 4),
-            }
+            out[drv] = _summary(run_suite(drv, "dev", list(DENSITY), Path(tmp), workers=workers, limit=limit))
+        if real:
+            from avp.sim.real import sample_db, sample_scene_list, write_scene_list
+
+            real_dir = Path(tmp) / "nuscenes"
+            write_scene_list(real_dir, {**sample_scene_list(), "db": str(sample_db())})
+            for drv in drivers:
+                out[f"{drv}-real"] = _summary(run_real_suite(drv, "dev", real_dir, Path(tmp) / "real", workers=workers))
     return out
 
 
