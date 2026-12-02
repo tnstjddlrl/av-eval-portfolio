@@ -8,8 +8,9 @@ import { Timeline } from './Timeline'
 import { usePlayback } from './usePlayback'
 import { WebGLBoundary, webglAvailable } from './WebGLBoundary'
 
-// three.js는 무거우므로 재생기를 쓸 때만 내려받는다
-const Scene3D = lazy(() => import('./Scene3D'))
+// three.js는 무거우므로 재생기를 쓸 때만 내려받는다. 재생기가 있는 화면은 데이터와 동시에 미리 받기 시작한다.
+export const preloadScene3D = () => import('./Scene3D')
+const Scene3D = lazy(preloadScene3D)
 
 interface Props {
   map: MapJson

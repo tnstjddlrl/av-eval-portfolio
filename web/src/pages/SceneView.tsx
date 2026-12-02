@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import {
   BLOCK_LABEL, DENSITY_LABEL, DRIVER_ORDER, isFailure, LOCATION_LABEL, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD, REAL_TIMEOUT,
@@ -9,7 +9,7 @@ import type { EpisodeJson, SceneResult } from '../data/types'
 import { useData } from '../data/useData'
 import { t } from '../i18n'
 import { McapButton } from '../mcap/McapButton'
-import { Player } from '../player/Player'
+import { Player, preloadScene3D } from '../player/Player'
 import { NuScenesAttribution } from '../ui/Attribution'
 import { Status } from '../ui/Status'
 
@@ -51,6 +51,9 @@ export default function SceneView() {
   const [params, setParams] = useSearchParams()
   const [view, setView] = useState<'replay' | 'clip'>('replay')
   const startT = Math.max(0, Number(params.get('t')) || 0) // 실패 분석 근거 링크의 시각
+  useEffect(() => {
+    void preloadScene3D() // 장면 파일과 동시에 three.js 청크를 받는다
+  }, [])
   // 먼저 index.json에서 장면을 찾고, 없으면 파일을 받으러 가지 않고 not_found
   const state = useData(async () => {
     const index = await loadIndex()

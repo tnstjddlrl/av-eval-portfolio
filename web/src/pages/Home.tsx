@@ -1,10 +1,11 @@
+import { useEffect } from 'react'
 import limitations from '../content/ko/limitations.md?raw'
 import { clipCaption, DRIVER_ORDER, latestGroup, latestRealGroup, pct, pp, SPLIT_LABEL } from '../data/labels'
 import { dataBase, loadEpisode, loadIndex, loadMap, loadScorecard } from '../data/load'
 import type { IndexJson, ScoreGroup, ScorecardJson } from '../data/types'
-import { useData } from '../data/useData'
+import { type Async, useData } from '../data/useData'
 import { t } from '../i18n'
-import { Player } from '../player/Player'
+import { Player, preloadScene3D } from '../player/Player'
 import { NuScenesSourceLine } from '../ui/Attribution'
 import { Status } from '../ui/Status'
 
@@ -106,30 +107,50 @@ function heroDriver(index: IndexJson): string {
   return DRIVER_ORDER.find((d) => d !== 'reference' && scene?.results[d]) ?? 'v1'
 }
 
+/** 첫 화면 재생기 자리: 데이터를 기다리는 동안·실패했을 때도 같은 크기를 차지한다 */
+function HeroSlot({ state }: { state: Async<[IndexJson, ScorecardJson]> }) {
+  if (state.status !== 'ok') {
+    return (
+      <figure className="hero-player" data-testid="hero-player">
+        <Status state={state}>{() => null}</Status>
+      </figure>
+    )
+  }
+  const [index] = state.data
+  if (!index.hero_scene_id) return null
+  const driver = heroDriver(index)
+  return (
+    <HeroPlayer
+      sceneId={index.hero_scene_id}
+      split={SPLIT_LABEL[index.scenes.find((s) => s.scene_id === index.hero_scene_id)?.split ?? 'dev']}
+      driver={driver}
+      label={index.drivers.find((d) => d.name === driver)?.label ?? driver}
+    />
+  )
+}
+
 export default function Home() {
+  // three.js 청크는 목록 파일과 동시에 받기 시작한다 (데이터를 기다린 뒤 받으면 재생기가 늦게 뜬다)
+  useEffect(() => {
+    void preloadScene3D()
+  }, [])
   const state = useData(() => Promise.all([loadIndex(), loadScorecard()]), [])
   return (
-    <Status state={state}>
-      {([index, sc]) => (
+    <>
+      {/* 제목·소개는 데이터가 필요 없으므로 바로 그린다 */}
+      <section className="hero">
+        <div className="hero-copy">
+          <h1>{t('home.title')}</h1>
+          <p className="sub">{t('home.sub')}</p>
+        </div>
+        <HeroSlot state={state} />
+      </section>
+      {state.status === 'ok' && (
         <>
-          <section className="hero">
-            <div className="hero-copy">
-              <h1>{t('home.title')}</h1>
-              <p className="sub">{t('home.sub')}</p>
-            </div>
-            {index.hero_scene_id && (
-              <HeroPlayer
-                sceneId={index.hero_scene_id}
-                split={SPLIT_LABEL[index.scenes.find((s) => s.scene_id === index.hero_scene_id)?.split ?? 'dev']}
-                driver={heroDriver(index)}
-                label={index.drivers.find((d) => d.name === heroDriver(index))?.label ?? heroDriver(index)}
-              />
-            )}
-          </section>
-          <KeyNumbers sc={sc} labels={Object.fromEntries(index.drivers.map((d) => [d.name, d.label]))} />
-          <Clips index={index} />
+          <KeyNumbers sc={state.data[1]} labels={Object.fromEntries(state.data[0].drivers.map((d) => [d.name, d.label]))} />
+          <Clips index={state.data[0]} />
         </>
       )}
-    </Status>
+    </>
   )
 }

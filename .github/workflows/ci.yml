@@ -57,6 +57,8 @@ jobs:
         run: pnpm vitest run
       - name: 빌드
         run: pnpm build
+      - name: 빌드 크기 예산 (첫 화면 JS·CSS, 가장 큰 지연 청크)
+        run: pnpm budget
       - name: 브라우저 설치
         run: pnpm exec playwright install --with-deps chromium
       - name: 브라우저 테스트 (합성 픽스처 데이터)
