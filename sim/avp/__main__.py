@@ -1,5 +1,5 @@
 """명령줄: python -m avp {run, summary, publish, clips, release-check, fixture, mapcheck, nrt, real-scenes, ledger,
-analyze, analysis, live}"""
+analyze, analysis, live, e2e}"""
 from __future__ import annotations
 
 import argparse
@@ -10,6 +10,15 @@ from avp.drivers import DRIVERS
 from avp.sim.env import DENSITY
 
 TEST_GUARD = "시험용 세트는 버전 확정 때만 실행합니다. 확정했다면 --confirm-final을 붙이세요."
+
+
+def _parse_seeds(text: str) -> list[int]:
+    """'0-79' 또는 '1,2,5' 또는 섞어서."""
+    out: list[int] = []
+    for part in text.split(","):
+        a, sep, b = part.strip().partition("-")
+        out.extend(range(int(a), int(b) + 1) if sep else [int(a)])
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -93,6 +102,23 @@ def main(argv: list[str] | None = None) -> int:
     lv_rec = lv_sub.add_parser("record", help="관제 세션 녹화본 만들기 (정해진 명령 포함, 시계 없이 끝까지)")
     lv_rec.add_argument("--out", default="../data/live/recording.json.gz")
     lv_rec.add_argument("--fake", action="store_true", help="MetaDrive 없이 장난감 실행 2개로(웹 시험·형식 확인용)")
+
+    e2 = sub.add_parser("e2e", help="카메라 E2E: collect(수집) / train / export / dagger / validate")
+    e2_sub = e2.add_subparsers(dest="e2e_cmd", required=True)
+    e2c = e2_sub.add_parser("collect", help="선생님(v2) 운전 데이터 수집 — 개발용만 (카메라 창이 뜸)")
+    e2c.add_argument("--split", default="dev")
+    e2c.add_argument("--seeds", default="0-79", help="합성 장면 시드: 0-79 또는 1,2,5")
+    e2c.add_argument("--density", default="low,mid,high")
+    e2c.add_argument("--real", action="store_true", help="합성 대신 실제 장면(nuScenes 개발용)")
+    e2c.add_argument("--real-dir", default="../data/nuscenes")
+    e2c.add_argument("--real-slice", default="0:103", help="포함 장면 목록의 범위(학습 0:103, 검증 103:)")
+    e2c.add_argument("--tag", default="bc")
+    e2c.add_argument("--every", type=int, default=2)
+    e2c.add_argument("--noise", type=float, default=0.0, help="DART 조향 잡음 σ")
+    e2c.add_argument("--beta", type=float, default=1.0)
+    e2c.add_argument("--student", default=None, help="DAgger: 학생 ONNX 모델")
+    e2c.add_argument("--workers", type=int, default=4)
+    e2c.add_argument("--out", default=None, help="기본 ../data/e2e/<tag>")
 
     args = parser.parse_args(argv)
     if args.cmd == "run":
@@ -338,6 +364,32 @@ def main(argv: list[str] | None = None) -> int:
             frames = sum(1 for e in rec["entries"] if e["msg"]["type"] == "frame")
             print(f"녹화본 → {args.out}: 메시지 {len(rec['entries'])}개(프레임 {frames}), gzip {n / 1024:.0f}KB, "
                   f"{end['stats']['ticks'] / 10:.1f}초 분량, 만드는 데 {time.perf_counter() - t0:.1f}초")
+    elif args.cmd == "e2e":
+        from avp.e2e.collect import TEST_REFUSED
+
+        try:
+            if args.e2e_cmd == "collect":
+                from avp.e2e.collect import collect, collect_real
+
+                out = Path(args.out or f"../data/e2e/{args.tag}")
+                kw = dict(tag=args.tag, every=args.every, noise=args.noise, beta=args.beta,
+                          student_model=Path(args.student) if args.student else None, workers=args.workers)
+                if args.real:
+                    from avp.sim.real import load_scene_list
+
+                    if args.split != "dev":
+                        raise ValueError(TEST_REFUSED)
+                    listing = load_scene_list(Path(args.real_dir), "dev")
+                    a, _, b = args.real_slice.partition(":")
+                    entries = [e for e in listing["scenes"] if e["included"]][int(a or 0):int(b) if b else None]
+                    db = listing.get("db") or str(Path(args.real_dir) / "dev" / "db")
+                    paths = collect_real(args.split, entries, Path(db), out, **kw)
+                else:
+                    paths = collect(args.split, _parse_seeds(args.seeds), args.density.split(","), out, **kw)
+                print(f"수집 {len(paths)}장면 → {out}")
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 1
     elif args.cmd == "nrt":
         from avp import nrt as nrt_mod
 
