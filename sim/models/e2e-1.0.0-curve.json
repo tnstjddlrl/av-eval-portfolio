@@ -1,0 +1,109 @@
+{
+ "note": "에폭 20 고정(적은 데이터는 갱신 횟수도 적음), 검증 장면 같음",
+ "points": [
+  {
+   "scene_frac": 0.25,
+   "train_samples": 19972,
+   "train_scenes": 77,
+   "val_ade": 2.9541,
+   "val_fde": 5.0383,
+   "train_seconds": 415.1,
+   "closed_loop": {
+    "n": 86,
+    "arrived": 0.1512,
+    "crash": 0.2209,
+    "out_of_road": 0.6279,
+    "timeout": 0.0,
+    "route_completion": 0.5114
+   },
+   "pg": {
+    "n": 60,
+    "arrived": 0.1167,
+    "crash": 0.2,
+    "out_of_road": 0.6833,
+    "timeout": 0.0,
+    "route_completion": 0.5245
+   },
+   "real": {
+    "n": 26,
+    "arrived": 0.2308,
+    "crash": 0.2692,
+    "out_of_road": 0.5,
+    "timeout": 0.0,
+    "route_completion": 0.4811
+   }
+  },
+  {
+   "scene_frac": 0.5,
+   "train_samples": 39988,
+   "train_scenes": 154,
+   "val_ade": 1.0979,
+   "val_fde": 2.5246,
+   "train_seconds": 814.3,
+   "closed_loop": {
+    "n": 86,
+    "arrived": 0.1047,
+    "crash": 0.3023,
+    "out_of_road": 0.593,
+    "timeout": 0.0,
+    "route_completion": 0.4659
+   },
+   "pg": {
+    "n": 60,
+    "arrived": 0.0667,
+    "crash": 0.35,
+    "out_of_road": 0.5833,
+    "timeout": 0.0,
+    "route_completion": 0.4357
+   },
+   "real": {
+    "n": 26,
+    "arrived": 0.1923,
+    "crash": 0.1923,
+    "out_of_road": 0.6154,
+    "timeout": 0.0,
+    "route_completion": 0.5355
+   }
+  },
+  {
+   "scene_frac": 1.0,
+   "train_samples": 80089,
+   "train_scenes": 308,
+   "val_ade": 0.8236,
+   "val_fde": 1.9167,
+   "train_seconds": 1600.0,
+   "closed_loop": {
+    "n": 86,
+    "arrived": 0.1047,
+    "crash": 0.3256,
+    "out_of_road": 0.5581,
+    "timeout": 0.0116,
+    "route_completion": 0.4876
+   },
+   "pg": {
+    "n": 60,
+    "arrived": 0.05,
+    "crash": 0.3,
+    "out_of_road": 0.6333,
+    "timeout": 0.0167,
+    "route_completion": 0.4644
+   },
+   "real": {
+    "n": 26,
+    "arrived": 0.2308,
+    "crash": 0.3846,
+    "out_of_road": 0.3846,
+    "timeout": 0.0,
+    "route_completion": 0.5412
+   }
+  }
+ ],
+ "teacher": {
+  "n": 86,
+  "arrived": 0.686,
+  "crash": 0.1163,
+  "out_of_road": 0.0698,
+  "timeout": 0.1279,
+  "route_completion": 0.855
+ }
+}
