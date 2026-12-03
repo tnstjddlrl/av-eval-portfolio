@@ -35,3 +35,16 @@ test('index·scorecard·episode·map이 types.ts 모양과 맞는다', () => {
   expect(map.schema).toBe('avp.map/1')
   expect(['solid', 'broken', 'edge']).toContain(map.lines[0].kind)
 })
+
+test('관제 녹화본 픽스처가 live/protocol.ts 메시지 모양과 맞는다', async () => {
+  const { parseServerMsg } = await import('../live/protocol')
+  const rec = gz<{ schema: string; entries: { at_ms: number; dir: 'in' | 'out'; msg: unknown }[] }>('live/recording.json.gz')
+  expect(rec.schema).toBe('avp.live-recording/1')
+  expect(rec.entries.length).toBeGreaterThan(10)
+  const ins = rec.entries.filter((e) => e.dir === 'in')
+  expect((ins[0].msg as { type: string }).type).toBe('ready')
+  for (const e of ins) expect(parseServerMsg(JSON.stringify(e.msg))).not.toBeNull()
+  const frame = ins.map((e) => e.msg as { type: string; ego?: number[]; others?: number[][] }).find((m) => m.type === 'frame')!
+  expect(frame.ego).toHaveLength(6)
+  expect(frame.others![0]).toHaveLength(7)
+})
