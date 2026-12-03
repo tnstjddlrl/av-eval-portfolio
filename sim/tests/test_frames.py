@@ -95,3 +95,16 @@ def test_real_meta_is_written():
                    frames=ep.frames, outcome=ep.outcome, metrics=ep.metrics)
     meta = episode_to_json(real)["meta"]
     assert meta["location"] == "boston-seaport" and meta["source_scene"] == "scene-0103" and meta["density"] == "real"
+
+
+def test_live_rows_match_episode_rows():
+    """실시간 frame 메시지와 결과 파일이 같은 행 함수를 쓴다 — 프레임 형식은 하나."""
+    from avp.frames import agent_row, ego_row, plan_rows
+
+    ep = make_episode(n_frames=2, n_others=3, plan_points=30)
+    js = episode_to_json(ep)
+    f = ep.frames[0]
+    assert js["frames"]["ego"][0] == ego_row(f.ego)
+    assert js["frames"]["others"][0] == [agent_row(a) for a in f.others]
+    assert js["frames"]["plan"][0] == plan_rows(f.plan)
+    assert plan_rows(None) is None

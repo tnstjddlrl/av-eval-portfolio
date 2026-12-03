@@ -105,6 +105,22 @@ def _cap_plan(plan: tuple[tuple[float, float], ...]) -> list[list[float]]:
     return [_xy(plan[i]) for i in idx]
 
 
+def ego_row(e: Ego) -> list[float]:
+    """내 차 한 프레임: [x, y, 방향, 속도, 조향, 가속·제동] (결과 파일·실시간 스트림 공용)."""
+    return [_r(e.x, 2), _r(e.y, 2), _r(e.heading, 3), _r(e.speed, 2), _r(e.steer, 2), _r(e.throttle, 2)]
+
+
+def agent_row(a: Agent) -> list[float]:
+    """주변 물체 한 개: [id, x, y, 방향, 길이, 폭, 속도] (+ 차량이 아니면 종류 코드)."""
+    return ([a.id, _r(a.x, 2), _r(a.y, 2), _r(a.heading, 3), _r(a.length, 2), _r(a.width, 2), _r(a.speed, 2)]
+            + ([] if a.kind == "vehicle" else [KIND_CODE[a.kind]]))
+
+
+def plan_rows(plan: tuple[tuple[float, float], ...] | None) -> list[list[float]] | None:
+    """계획 경로(최대 20점) 또는 None."""
+    return None if plan is None else _cap_plan(plan)
+
+
 def episode_to_json(ep: Episode) -> dict:
     fr = ep.frames
     return {
@@ -115,18 +131,9 @@ def episode_to_json(ep: Episode) -> dict:
         "failure": ep.failure,
         "frames": {
             "t": [_r(f.t, 2) for f in fr],
-            "ego": [
-                [_r(f.ego.x, 2), _r(f.ego.y, 2), _r(f.ego.heading, 3), _r(f.ego.speed, 2),
-                 _r(f.ego.steer, 2), _r(f.ego.throttle, 2)]
-                for f in fr
-            ],
-            "others": [
-                [[a.id, _r(a.x, 2), _r(a.y, 2), _r(a.heading, 3), _r(a.length, 2), _r(a.width, 2), _r(a.speed, 2)]
-                 + ([] if a.kind == "vehicle" else [KIND_CODE[a.kind]])
-                 for a in f.others]
-                for f in fr
-            ],
-            "plan": [None if f.plan is None else _cap_plan(f.plan) for f in fr],
+            "ego": [ego_row(f.ego) for f in fr],
+            "others": [[agent_row(a) for a in f.others] for f in fr],
+            "plan": [plan_rows(f.plan) for f in fr],
         },
     }
 
