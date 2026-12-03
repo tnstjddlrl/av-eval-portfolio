@@ -1,0 +1,97 @@
+"""E2E 입력용 앞 카메라: 맥에서도 빠르게, 필요할 때만 찍는다(결정 기록 0014).
+
+맥에서 MetaDrive는 화면 밖 렌더링을 지원하지 않아 1×1 창을 띄운 화면 모드로 바뀐다. 그러면
+① 실시간 속도 제한(ForceFPS)이 켜져 물리 한 번(0.02초)마다 잠들고 ② 이미지 관측이 매 스텝 카메라를 렌더링한다.
+그래서 "초당 약 10장, 해상도와 무관"이었다. 제한을 끄고, 관측은 상태만 받고, 카메라는 운전자가 필요할 때만 찍는다
+→ v2 계산 포함 한 스텝 약 35ms, 한 장 약 20ms (M3, 2026-12-03 확인 실험).
+"""
+from __future__ import annotations
+
+import numpy as np
+
+CAM_W, CAM_H = 160, 96
+CROP_TOP = 32  # 위 1/3은 하늘 — 잘라서 64×160만 모델에 넣는다
+IMG_SHAPE = (CAM_H - CROP_TOP, CAM_W, 3)
+CAM_POS = (0.0, 0.8, 1.5)  # 차 중심 기준 (옆, 앞, 위) m
+CAM_HPR = (0.0, 0.0, 0.0)
+
+_camera_cls = None
+
+
+def _mac_rgb_camera():
+    """RGBCamera 하위 클래스: 후처리 버퍼의 멀티샘플(16, 하드코딩)을 0으로 — 맥이 큰 multisample을 거부한다."""
+    global _camera_cls
+    if _camera_cls is not None:
+        return _camera_cls
+    import panda3d.core as p3d
+    from direct.filter.FilterManager import FilterManager
+    from metadrive.component.sensors.rgb_camera import RGBCamera
+    from metadrive.constants import CameraTagStateKey, Semantics
+    from metadrive.third_party.simplepbr import _load_shader_str
+
+    class MacRGBCamera(RGBCamera):
+        def _setup_effect(self):
+            from metadrive.engine.core.terrain import Terrain
+
+            cam = self.get_cam().node()
+            cam.setTagStateKey(CameraTagStateKey.RGB)
+            cam.setTagState(Semantics.TERRAIN.label,
+                            Terrain.make_render_state(self.engine, "terrain.vert.glsl", "terrain.frag.glsl"))
+            self.manager = FilterManager(self.buffer, self.cam)
+            fb = p3d.FrameBufferProperties()
+            fb.float_color = True
+            fb.set_rgba_bits(16, 16, 16, 16)
+            fb.set_depth_bits(24)
+            fb.set_multisamples(0)
+            self.scene_tex = p3d.Texture()
+            self.scene_tex.set_format(p3d.Texture.F_rgba16)
+            self.scene_tex.set_component_type(p3d.Texture.T_float)
+            self.tonemap_quad = self.manager.render_scene_into(colortex=self.scene_tex, fbprops=fb)
+            shader = p3d.Shader.make(p3d.Shader.SL_GLSL, vertex=_load_shader_str("post.vert", {}),
+                                     fragment=_load_shader_str("tonemap.frag", {}))
+            self.tonemap_quad.set_shader(shader)
+            self.tonemap_quad.set_shader_input("tex", self.scene_tex)
+            self.tonemap_quad.set_shader_input("exposure", 1.0)
+
+    _camera_cls = MacRGBCamera
+    return MacRGBCamera
+
+
+def camera_env_config() -> dict:
+    """카메라를 쓰는 운전자의 MetaDrive 설정 (make_env / make_real_env의 extra_config)."""
+    from metadrive.obs.state_obs import LidarStateObservation
+
+    from avp.sim.mac_render import apply_mac_render_patch
+
+    apply_mac_render_patch()
+    return {
+        "image_observation": True,  # 렌더링 엔진과 카메라 센서를 만들게 한다
+        "agent_observation": LidarStateObservation,  # 관측은 상태만 — 매 스텝 카메라를 렌더링하지 않게
+        "sensors": {"rgb_camera": (_mac_rgb_camera(), CAM_W, CAM_H)},
+        "vehicle_config": {"image_source": "rgb_camera"},
+        "stack_size": 1,
+        "show_skybox": False,
+        "show_interface": False,
+        "show_logo": False,
+        "show_fps": False,
+        "interface_panel": [],
+    }
+
+
+class CameraRig:
+    """env 하나에 붙은 앞 카메라. 만들 때 실시간 속도 제한을 끈다(reset 뒤에 만든다)."""
+
+    def __init__(self, env):
+        self.env = env
+        env.engine.force_fps.disable()
+        self.cam = env.engine.get_sensor("rgb_camera")
+
+    def full_frame(self) -> np.ndarray:
+        """(96, 160, 3) uint8 RGB — 사이트 영상용(모델이 본 화면 + 잘라낸 하늘)."""
+        bgr = self.cam.perceive(to_float=False, new_parent_node=self.env.agent.origin, position=list(CAM_POS),
+                                hpr=list(CAM_HPR))
+        return np.ascontiguousarray(bgr[..., ::-1])
+
+    def capture(self) -> np.ndarray:
+        """(64, 160, 3) uint8 RGB — 모델 입력."""
+        return np.ascontiguousarray(self.full_frame()[CROP_TOP:])
