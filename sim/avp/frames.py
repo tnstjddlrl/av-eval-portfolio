@@ -19,7 +19,7 @@ MAX_PLAN_POINTS = 20
 AgentKind = Literal["vehicle", "pedestrian", "cyclist", "object"]
 # 에피소드 JSON의 주변 물체 행: 차량은 7개 값(1단계 형식 그대로), 그 밖은 8번째에 종류 코드
 KIND_CODE: dict[str, int] = {"vehicle": 0, "pedestrian": 1, "cyclist": 2, "object": 3}
-_OPTIONAL_META = ("location", "source_scene")  # 실제 장면에만 있는 meta 항목 (None이면 JSON에 쓰지 않음)
+_OPTIONAL_META = ("location", "source_scene", "model", "train_data")  # 있을 때만 쓰는 meta 항목 (None이면 JSON에 쓰지 않음)
 
 
 @dataclass(frozen=True)
@@ -76,6 +76,8 @@ class EpisodeMeta:
     code_commit: str
     location: str | None = None  # 실제 장면: nuScenes 지도 이름 (boston-seaport 등)
     source_scene: str | None = None  # 실제 장면: nuScenes 장면 이름 (scene-0103 등)
+    model: str | None = None  # 학습 모델 운전자(e2e): "<파일>@<sha256 앞 12자리>"
+    train_data: str | None = None  # 학습 데이터 묶음 id (avp.e2e.shards.bundle_id)
 
 
 @dataclass(frozen=True)

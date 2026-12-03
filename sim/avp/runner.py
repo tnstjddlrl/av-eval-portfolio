@@ -80,8 +80,29 @@ def run_episode(driver: Driver, env, split: str, density: str, seed: int, *, res
         seed=seed, driver=driver.name, driver_version=driver.version, dt=DT,
         metadrive_version=importlib.metadata.version("metadrive-simulator"), code_commit=code_commit or code_version(),
         location=location, source_scene=source_scene,
+        **(driver.model_meta() if hasattr(driver, "model_meta") else {}),
     )
     return Episode(meta=meta, frames=tuple(frames), outcome=outcome, metrics=metrics, failure=failure), geometry
+
+
+def write_camera_video(frames: Sequence, path: Path, fps: int = 10) -> int:
+    """카메라 프레임(RGB uint8, 같은 크기)을 H.264 mp4로. 프레임 i = 재생 시각 i × 0.1초. 바이트 수를 돌려준다."""
+    if not frames:
+        return 0
+    h, w = frames[0].shape[:2]
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps),
+           "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "28", "-movflags", "+faststart", str(path)]
+    data = b"".join(bytes(memoryview(f)) for f in frames)
+    subprocess.run(cmd, input=data, check=True, timeout=120)
+    return path.stat().st_size
+
+
+def _save_camera(out_dir: Path, driver: Driver, ep: Episode) -> None:
+    frames = getattr(driver, "frames", None)
+    if frames:
+        write_camera_video(frames, Path(out_dir) / "camera" / driver.name / f"{ep.meta.scene_id}.mp4")
 
 
 def _warn_if_code_changed(start: str) -> None:
@@ -91,8 +112,14 @@ def _warn_if_code_changed(start: str) -> None:
               file=sys.stderr)
 
 
-def make_driver(name: str, params: Sequence[str] | None = None) -> Driver:
-    """운전자 만들기. params는 v1 실험 설정(["k_lookahead=0.5", ...])."""
+def make_driver(name: str, params: Sequence[str] | None = None, model: Path | str | None = None) -> Driver:
+    """운전자 만들기. params는 v1 실험 설정(["k_lookahead=0.5", ...]), model은 e2e의 ONNX 파일."""
+    if name == "e2e":
+        if not model:
+            raise ValueError("e2e 운전자는 --model(ONNX 파일)이 필요합니다")
+        from avp.drivers.e2e import E2EDriver
+
+        return E2EDriver(Path(model))
     if params:
         if name != "v1":
             raise ValueError("실험 설정(--v1)은 v1에만 쓸 수 있습니다")
@@ -108,9 +135,9 @@ def _run_chunk(job: tuple) -> list[str]:
     장면마다 env를 새로 만든다: MetaDrive(Bullet 물리)는 reset 뒤에도 이전 장면의 상태가 조금 남아,
     env를 재사용하면 결과가 앞서 돌린 장면(= 워커 수)에 따라 미세하게 달라진다. 생성 비용은 약 0.1초.
     """
-    driver_name, split, density, seeds, out, params, commit = job
+    driver_name, split, density, seeds, out, params, commit, model = job
     out_dir = Path(out)
-    driver = make_driver(driver_name, params)
+    driver = make_driver(driver_name, params, model)
     written = []
     for seed in seeds:
         env = make_env(split, density, driver.env_config())
@@ -118,22 +145,28 @@ def _run_chunk(job: tuple) -> list[str]:
             ep, geometry = run_episode(driver, env, split, density, seed, code_commit=commit)
         finally:
             env.close()
+        _save_camera(out_dir, driver, ep)
         written.append(_write_result(out_dir, driver_name, ep, geometry))
     return written
 
 
 def run_suite(driver_name: str, split: str, densities: Sequence[str], out_dir: Path, workers: int = 6,
-              limit: int | None = None, driver_params: Sequence[str] | None = None) -> list[Path]:
+              limit: int | None = None, driver_params: Sequence[str] | None = None,
+              model: Path | None = None, seeds: Sequence[int] | None = None) -> list[Path]:
     """평가 세트를 병렬로 돌린다. limit은 (split, density) 조합마다 앞에서 N개 시드."""
-    seeds_by_density = {d: list(SPLIT_SEEDS[split])[:limit] for d in densities}
+    base = list(seeds) if seeds is not None else list(SPLIT_SEEDS[split])
+    if any(x not in SPLIT_SEEDS[split] for x in base):
+        raise ValueError(f"{split} 세트에 없는 시드입니다")
+    seeds_by_density = {d: base[:limit] for d in densities}
     total = sum(len(s) for s in seeds_by_density.values())
     if total == 0:
         return []
     size = max(1, math.ceil(total / max(1, workers)))
     params = list(driver_params or [])
     commit = code_version()  # 실행 전체에 커밋 하나 (도중에 문서를 고치거나 커밋해도 한 실행으로 기록되게)
-    jobs = [(driver_name, split, d, seeds[i:i + size], str(out_dir), params, commit)
-            for d, seeds in seeds_by_density.items() for i in range(0, len(seeds), size)]
+    m = str(model) if model else None
+    jobs = [(driver_name, split, d, ss[i:i + size], str(out_dir), params, commit, m)
+            for d, ss in seeds_by_density.items() for i in range(0, len(ss), size)]
     ctx = multiprocessing.get_context("spawn")
     with ctx.Pool(min(workers, len(jobs)), maxtasksperchild=1) as pool:
         results = pool.map(_run_chunk, jobs, chunksize=1)
@@ -152,8 +185,8 @@ def _write_result(out_dir: Path, driver_name: str, ep: Episode, geometry: MapGeo
 
 def _run_real_chunk(job: tuple) -> list[str]:
     """워커 하나가 맡은 실제 장면들. 자체 생성 지도와 같은 이유로 장면마다 env를 새로 만든다."""
-    driver_name, split, entries, db, out, params, commit = job
-    driver = make_driver(driver_name, params)
+    driver_name, split, entries, db, out, params, commit, model = job
+    driver = make_driver(driver_name, params, model)
     written = []
     for e in entries:
         env = make_real_env(Path(db), driver.env_config(real=True))
@@ -163,22 +196,24 @@ def _run_real_chunk(job: tuple) -> list[str]:
                                        code_commit=commit)
         finally:
             env.close()
+        _save_camera(Path(out), driver, ep)
         written.append(_write_result(Path(out), driver_name, ep, geometry))
     return written
 
 
 def run_real_suite(driver_name: str, split: str, real_dir: Path, out_dir: Path, workers: int = 6,
-                   limit: int | None = None, driver_params: Sequence[str] | None = None) -> list[Path]:
+                   limit: int | None = None, driver_params: Sequence[str] | None = None,
+                   model: Path | None = None, entry_slice: slice | None = None) -> list[Path]:
     """실제 장면 세트(real_dir/<분할>/scenes.json의 포함 장면, 앞에서 limit개)를 병렬로 돌린다."""
     listing = load_scene_list(Path(real_dir), split)
     db = listing.get("db") or str(Path(real_dir) / split / "db")
-    entries = [s for s in listing["scenes"] if s["included"]][:limit]
+    entries = [s for s in listing["scenes"] if s["included"]][entry_slice or slice(None)][:limit]
     if not entries:
         return []
     size = max(1, math.ceil(len(entries) / max(1, workers)))
     params = list(driver_params or [])
     commit = code_version()  # 실행 전체에 커밋 하나
-    jobs = [(driver_name, split, entries[i:i + size], db, str(out_dir), params, commit)
+    jobs = [(driver_name, split, entries[i:i + size], db, str(out_dir), params, commit, str(model) if model else None)
             for i in range(0, len(entries), size)]
     ctx = multiprocessing.get_context("spawn")
     with ctx.Pool(min(workers, len(jobs)), maxtasksperchild=1) as pool:

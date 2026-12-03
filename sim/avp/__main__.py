@@ -26,7 +26,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     run = sub.add_parser("run", help="운전자를 평가 세트에서 실행")
-    run.add_argument("--driver", required=True, choices=sorted(DRIVERS))
+    run.add_argument("--driver", required=True, choices=sorted([*DRIVERS, "e2e"]))
+    run.add_argument("--model", default=None, help="e2e: ONNX 모델 파일(옆에 같은 이름 .json 기록 필요)")
     run.add_argument("--split", required=True, choices=["dev", "test"])
     run.add_argument("--density", default="low,mid,high", help="low,mid,high 중에서, 또는 real(nuScenes 실제 장면)")
     run.add_argument("--real-dir", default="../data/nuscenes", help="실제 장면 목록·DB 폴더 (python -m avp real-scenes)")
@@ -127,6 +128,22 @@ def main(argv: list[str] | None = None) -> int:
     e2t.add_argument("--lr", type=float, default=1e-3)
     e2t.add_argument("--seed", type=int, default=0)
     e2t.add_argument("--device", default=None)
+    e2x = e2_sub.add_parser("export", help="ONNX 내보내기 + 일치 검사 + CPU 추론 지연 → <out>.onnx/.json")
+    e2x.add_argument("model_pt")
+    e2x.add_argument("--out", required=True)
+    e2x.add_argument("--version", default="1.0.0-dev")
+    e2v = e2_sub.add_parser("validate", help="개발용 검증 장면(합성 시드 80~99, 실제 뒤 26개)에서 폐루프 평가")
+    e2v.add_argument("model")
+    e2v.add_argument("--out", required=True)
+    e2v.add_argument("--real-dir", default=None, help="주면 실제 장면 검증도(예: ../data/nuscenes)")
+    e2v.add_argument("--workers", type=int, default=4)
+    e2d = e2_sub.add_parser("dagger", help="DAgger 라운드: 학생 운전 + 선생님 라벨 → 누적 재학습 → 검증")
+    e2d.add_argument("--start", required=True, help="라운드 0(행동 복제) ONNX 모델")
+    e2d.add_argument("--bundles", nargs="+", required=True, help="처음 데이터 묶음 폴더들")
+    e2d.add_argument("--out", default="../data/e2e/dagger")
+    e2d.add_argument("--rounds", type=int, default=3)
+    e2d.add_argument("--real-dir", default=None)
+    e2d.add_argument("--workers", type=int, default=4)
 
     args = parser.parse_args(argv)
     if args.cmd == "run":
@@ -141,6 +158,8 @@ def main(argv: list[str] | None = None) -> int:
         bad = [d for d in densities if d not in DENSITY and d != "real"]
         if bad:
             parser.error(f"알 수 없는 교통량: {', '.join(bad)} (low, mid, high 중에서, 또는 real)")
+        if args.driver == "e2e" and not args.model:
+            parser.error("e2e는 --model(ONNX 파일)이 필요합니다")
         if args.v1:
             from avp.drivers.v1_lane_keep import parse_v1_params
 
@@ -155,10 +174,10 @@ def main(argv: list[str] | None = None) -> int:
         started = datetime.now(timezone.utc).isoformat(timespec="seconds")
         if real:
             paths = run_real_suite(args.driver, args.split, Path(args.real_dir), Path(args.out), workers=args.workers,
-                                   limit=args.limit, driver_params=args.v1)
+                                   limit=args.limit, driver_params=args.v1, model=args.model)
         else:
             paths = run_suite(args.driver, args.split, densities, Path(args.out), workers=args.workers,
-                              limit=args.limit, driver_params=args.v1)
+                              limit=args.limit, driver_params=args.v1, model=args.model)
         print(f"{len(paths)}개 장면 완료 → {Path(args.out) / 'runs' / args.driver}")
         if paths:  # 끝까지 쓴 결과만, 한 트랜잭션으로 원장에 기록(도중 실패면 여기까지 오지 않음)
             from avp.ledger import connect, record_run
@@ -401,6 +420,29 @@ def main(argv: list[str] | None = None) -> int:
                 info = train([Path(b) for b in args.bundles], Path(args.out), epochs=args.epochs, batch=args.batch,
                              lr=args.lr, seed=args.seed, device=args.device)
                 print(f"학습 끝: 표본 {info['samples']}, 파라미터 {info['params']:,}, {info['seconds']}초 → {args.out}")
+            elif args.e2e_cmd == "export":
+                from avp.e2e.export import export_onnx
+
+                meta = export_onnx(Path(args.model_pt), Path(args.out), version=args.version)
+                print(f"ONNX → {args.out} (sha {meta['sha12']}, 지연 p50 {meta['latency_ms']['p50']}ms · "
+                      f"p95 {meta['latency_ms']['p95']}ms, torch와 최대 차 {meta['max_abs_diff']:.1e})")
+            elif args.e2e_cmd == "validate":
+                import json as _json
+
+                from avp.e2e.dagger import validate
+
+                res = validate(Path(args.model), Path(args.out), workers=args.workers,
+                               real_dir=Path(args.real_dir) if args.real_dir else None)
+                (Path(args.out) / "validate.json").write_text(_json.dumps(res, ensure_ascii=False, indent=1), "utf-8")
+                print(_json.dumps(res, ensure_ascii=False))
+            elif args.e2e_cmd == "dagger":
+                from avp.e2e.dagger import pick_final, run_dagger
+
+                rounds = run_dagger(Path(args.start), [Path(b) for b in args.bundles], Path(args.out),
+                                    rounds=args.rounds, workers=args.workers,
+                                    real_dir=Path(args.real_dir) if args.real_dir else None)
+                best = pick_final(rounds)
+                print(f"DAgger {len(rounds)}라운드 끝 — 검증 완주율 최고: 라운드 {best['round']} ({best['model']})")
         except ValueError as e:
             print(e, file=sys.stderr)
             return 1

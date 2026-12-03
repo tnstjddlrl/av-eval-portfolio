@@ -1,0 +1,82 @@
+"""ONNX 내보내기·일치 검사·지연, E2E 운전자 meta (MetaDrive 불필요한 부분)."""
+import json
+
+import numpy as np
+import pytest
+import torch
+
+from avp.e2e.model import E2ENet
+
+
+def _model_pt(tmp_path, train_data="abc123def456"):
+    torch.manual_seed(0)
+    d = tmp_path / "m"
+    d.mkdir()
+    torch.save({"state_dict": E2ENet().state_dict(), "arch": "E2ENet"}, d / "model.pt")
+    (d / "train.json").write_text(json.dumps({"train_data": train_data, "params": 1}))
+    return d / "model.pt"
+
+
+def test_onnx_matches_torch_and_records_latency(tmp_path):
+    import onnxruntime as ort
+
+    from avp.e2e.export import export_onnx
+    from avp.e2e.train import load_model
+
+    out = tmp_path / "e2e-test.onnx"
+    info = export_onnx(_model_pt(tmp_path), out, version="1.0.0-dev", latency_runs=50)
+    meta = json.loads(out.with_suffix(".json").read_text())
+    assert meta["version"] == "1.0.0-dev" and meta["train_data"] == "abc123def456" and len(meta["sha12"]) == 12
+    assert meta["latency_ms"]["p50"] > 0 and meta["latency_ms"]["p95"] >= meta["latency_ms"]["p50"]
+    assert info["max_abs_diff"] < 1e-4
+    net = load_model(tmp_path / "m" / "model.pt")
+    sess = ort.InferenceSession(str(out), providers=["CPUExecutionProvider"])
+    rng = np.random.default_rng(1)
+    for _ in range(8):
+        img = rng.random((1, 3, 64, 160), dtype=np.float32)
+        speed = rng.random((1, 1), dtype=np.float32) * 14
+        cmd = rng.integers(0, 4, size=(1,)).astype(np.int64)
+        got = sess.run(["wp"], {"img": img, "speed": speed, "cmd": cmd})[0]
+        want = net(torch.from_numpy(img), torch.from_numpy(speed), torch.from_numpy(cmd)).detach().numpy()
+        assert got.shape == (1, 6, 2) and np.abs(got - want).max() < 1e-4
+
+
+def test_meta_optional_fields_roundtrip():
+    from avp.frames import Episode, EpisodeMeta, episode_to_json
+
+    base = dict(scene_id="dev-mid-00001", split="dev", density="mid", seed=1, driver="e2e", driver_version="1.0.0",
+                dt=0.1, metadrive_version="0.4.3", code_commit="x")
+    with_model = episode_to_json(Episode(EpisodeMeta(**base, model="e2e-1.0.0.onnx@aaaaaaaaaaaa", train_data="b" * 12),
+                                         (), "arrived", {}))
+    assert with_model["meta"]["model"] == "e2e-1.0.0.onnx@aaaaaaaaaaaa" and with_model["meta"]["train_data"] == "b" * 12
+    without = episode_to_json(Episode(EpisodeMeta(**base), (), "arrived", {}))
+    assert "model" not in without["meta"] and "train_data" not in without["meta"]
+
+
+def test_refuses_model_without_meta(tmp_path):
+    from avp.drivers.e2e import E2EDriver
+    from avp.e2e.export import export_onnx
+
+    out = tmp_path / "x.onnx"
+    export_onnx(_model_pt(tmp_path), out, version="1.0.0-dev", latency_runs=5)
+    out.with_suffix(".json").unlink()
+    with pytest.raises(ValueError, match="기록"):
+        E2EDriver(out)
+
+
+def test_student_preprocess_matches_training(tmp_path):
+    """운전자 전처리(uint8 HWC → float CHW /255)가 학습의 _batch와 같다."""
+    from avp.drivers.e2e import OnnxStudent
+    from avp.e2e.export import export_onnx
+    from avp.e2e.train import _batch, load_model
+
+    out = tmp_path / "s.onnx"
+    export_onnx(_model_pt(tmp_path), out, version="1.0.0-dev", latency_runs=5)
+    student = OnnxStudent(out)
+    rng = np.random.default_rng(2)
+    img = rng.integers(0, 255, size=(64, 160, 3), dtype=np.uint8)
+    data = {"img": img[None], "speed": np.array([7.0], np.float32), "cmd": np.array([2], np.uint8),
+            "wp": np.zeros((1, 6, 2), np.float32)}
+    bi, bs, bc, _ = _batch(data, np.array([0]), "cpu", False, torch.Generator())
+    want = load_model(tmp_path / "m" / "model.pt")(bi, bs, bc).detach().numpy()[0]
+    assert np.abs(student(img, 7.0, 2) - want).max() < 1e-4

@@ -26,6 +26,10 @@ export interface EpisodeMetaJson {
   location?: string
   /** 실제 장면: nuScenes 장면 이름 (scene-0103 등) */
   source_scene?: string
+  /** 학습 모델 운전자(e2e): "<파일>@<sha256 앞 12자리>" */
+  model?: string
+  /** 학습 데이터 묶음 id */
+  train_data?: string
 }
 
 export interface EpisodeJson {

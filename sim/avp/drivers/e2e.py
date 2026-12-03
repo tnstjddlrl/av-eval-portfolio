@@ -1,0 +1,78 @@
+"""운전자 e2e: 앞 카메라 + 속도 + 경로 안내 → (ONNX 학생) 웨이포인트 6개 → v1과 같은 추종기 (결정 기록 0014).
+
+선생님 v2와 달리 시뮬레이터 정답 상태(주변 차 위치·차선)를 보지 않는다. 안내 신호만 경로에서 뽑는다.
+act 시간 = 캡처 + 전처리 + 안내 신호 + ONNX 추론 + 추종기 (성적표의 실시간성 지표).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+
+from avp.sim.camera import CROP_TOP
+
+
+class OnnxStudent:
+    """(이미지 uint8 (64,160,3), 속도 m/s, 안내 신호) → 웨이포인트 (6,2). 학습과 같은 전처리."""
+
+    def __init__(self, model: Path):
+        import onnxruntime as ort
+
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 1
+        self.sess = ort.InferenceSession(str(model), opts, providers=["CPUExecutionProvider"])
+
+    def __call__(self, img: np.ndarray, speed: float, cmd: int) -> np.ndarray:
+        x = np.ascontiguousarray(img.transpose(2, 0, 1)[None], dtype=np.float32) / np.float32(255.0)
+        feeds = {"img": x, "speed": np.array([[speed]], dtype=np.float32), "cmd": np.array([int(cmd)], dtype=np.int64)}
+        return self.sess.run(["wp"], feeds)[0][0]
+
+
+class E2EDriver:
+    name = "e2e"
+    measures_act_time = True
+
+    def __init__(self, model: Path):
+        model = Path(model)
+        meta_path = model.with_suffix(".json")
+        if not meta_path.exists():
+            raise ValueError(f"모델 기록({meta_path.name})이 없는 ONNX는 쓰지 않습니다 — 버전·학습 데이터 출처를 알 수 없음")
+        self.meta = json.loads(meta_path.read_text("utf-8"))
+        self.version = self.meta["version"]
+        sha = hashlib.sha256(model.read_bytes()).hexdigest()[:12]
+        self.model_id = f"{model.name}@{sha}"
+        self.student = OnnxStudent(model)
+        self.frames: list[np.ndarray] = []
+
+    def env_config(self, real: bool = False) -> dict:
+        from avp.sim.camera import camera_env_config
+
+        return camera_env_config()
+
+    def reset(self, env) -> None:
+        from avp.sim.camera import CameraRig
+        from avp.sim.extract import max_steer_rad
+
+        self.rig = CameraRig(env)
+        self.max_steer = max_steer_rad(env)
+        self.frames = []
+
+    def act(self, env):
+        from avp.e2e.commands import command_at
+        from avp.e2e.follow import follow_waypoints
+        from avp.e2e.labels import to_world
+
+        full = self.rig.full_frame()
+        self.frames.append(full)  # 영상: 모델이 본 화면(+ 잘라낸 하늘) 그대로
+        a = env.agent
+        speed = float(a.speed)
+        wp = self.student(full[CROP_TOP:], speed, int(command_at(env)))
+        action = list(follow_waypoints(wp, speed, self.max_steer))
+        world = to_world(wp, (float(a.position[0]), float(a.position[1])), float(a.heading_theta)) \
+            if np.all(np.isfinite(wp)) else None
+        return action, (tuple(map(tuple, world)) if world is not None else None)
+
+    def model_meta(self) -> dict:
+        return {"model": self.model_id, "train_data": self.meta.get("train_data")}
