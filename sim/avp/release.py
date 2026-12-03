@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import re
@@ -53,13 +54,32 @@ def release_problems(repo_root: Path) -> list[str]:
                     or any(s.get("density") == "real" and s.get("split") != "test" for s in idx.get("scenes", [])))
         if dev_real:
             problems.append(REAL_SCOPE)
-    problems += _analysis_problems(site) + _key_problems(root, site) + _og_problems(root, site)
+    problems += (_analysis_problems(site) + _key_problems(root, site) + _og_problems(root, site)
+                 + _live_problems(site))
     for d in idx.get("drivers", []):
         if d.get("version", "").endswith("-dev"):
             problems.append(f"확정되지 않은 버전: {d['name']} {d['version']} (-dev)")
     if not any(s.get("split") == "test" for s in idx.get("scenes", [])):
         problems.append("시험용 세트 결과 없음 (버전 확정 후 run --split test --confirm-final)")
     return problems
+
+
+LIVE_MISSING = "관제 보기 녹화본이 공개 묶음에 없음 — python -m avp live record 후 publish"
+LIVE_WRONG = "관제 보기 녹화본 형식이 다름(avp.live-recording/1 아님) — python -m avp live record로 다시 만든 뒤 publish"
+
+
+def _live_problems(site: Path) -> list[str]:
+    """서버 호스팅이 없으므로 배포본의 관제 보기는 녹화본만 재생한다 — 없으면 화면이 빈다 (결정 기록 0013)."""
+    path = site / "live" / "recording.json.gz"
+    if not path.exists():
+        return [LIVE_MISSING]
+    try:
+        rec = json.loads(gzip.decompress(path.read_bytes()).decode("utf-8"))
+    except (OSError, ValueError):
+        return [LIVE_WRONG]
+    if not isinstance(rec, dict) or rec.get("schema") != "avp.live-recording/1" or not rec.get("entries"):
+        return [LIVE_WRONG]
+    return []
 
 
 def _analysis_problems(site: Path) -> list[str]:

@@ -1,12 +1,15 @@
 """공개 전 검사: 아직 사실이 아닌 문구·확정 안 된 결과가 배포되지 않게."""
+import gzip
 import hashlib
 import json
 
 from avp.release import release_problems
 
+RECORDING = {"schema": "avp.live-recording/1", "entries": [{"at_ms": 0, "dir": "in", "msg": {"type": "ready"}}]}
+
 
 def make_repo(tmp_path, *, content_done=True, gates_passed=True, v1_version="1.0.0", has_test=True,
-              disclosure="코드·실험·설명 글은 AI와 함께 작성했습니다."):
+              disclosure="코드·실험·설명 글은 AI와 함께 작성했습니다.", live=RECORDING):
     content = tmp_path / "web/src/content/ko"
     content.mkdir(parents=True)
     (content / "ai-disclosure.md").write_text(disclosure)
@@ -20,6 +23,9 @@ def make_repo(tmp_path, *, content_done=True, gates_passed=True, v1_version="1.0
     site.mkdir(parents=True)
     scenes = [{"scene_id": "dev-low-00000", "split": "dev"}] + ([{"scene_id": "test-low-10000", "split": "test"}] if has_test else [])
     (site / "index.json").write_text(json.dumps({"drivers": [{"name": "v1", "version": v1_version}], "scenes": scenes}))
+    if live:
+        (site / "live").mkdir()
+        (site / "live/recording.json.gz").write_bytes(gzip.compress(json.dumps(live).encode()))
     return tmp_path
 
 
@@ -157,3 +163,10 @@ def test_release_flags_stale_link_preview(tmp_path):  # 사소 항목: 미리보
     assert any("링크 미리보기" in p and "og-image.mjs" in p for p in stale)
     unknown = release_problems(_og(make_repo(tmp_path / "unknown"), record=False))
     assert any("링크 미리보기" in p for p in unknown)
+
+
+def test_release_flags_missing_or_wrong_live_recording(tmp_path):  # 관제 보기 화면이 비지 않게
+    missing = release_problems(make_repo(tmp_path / "missing", live=None))
+    assert any("관제 보기 녹화본" in p and "live record" in p for p in missing)
+    wrong = release_problems(make_repo(tmp_path / "wrong", live={"schema": "x", "entries": []}))
+    assert any("관제 보기 녹화본" in p for p in wrong)

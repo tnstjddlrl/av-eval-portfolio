@@ -416,3 +416,10 @@ def test_no_ffmpeg_means_clip_without_poster(tmp_path, monkeypatch):  # Review F
     clip = json.loads((tmp_path / "out/index.json").read_text())["clips"][0]
     assert "poster" not in clip and (tmp_path / "out" / clip["path"]).exists()
     assert not list((tmp_path / "out/clips/v1").glob("*.jpg"))
+
+
+def test_publish_copies_live_recording(tmp_path):
+    write_fixture_dataset(tmp_path / "site")
+    rec = read_gz_json(tmp_path / "site/live/recording.json.gz")
+    assert rec["schema"] == "avp.live-recording/1"
+    assert rec["entries"][0]["msg"]["type"] == "ready"

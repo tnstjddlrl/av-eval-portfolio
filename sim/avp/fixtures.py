@@ -111,6 +111,7 @@ def write_fixture_dataset(out_dir: Path) -> None:
         finally:
             conn.close()
         _fixture_analysis(data)
+        _fixture_live(data)
         build_site_data(data, Path(out_dir), real_mode="full")  # 웹 테스트가 실제 장면 재생 화면도 확인하도록
 
 
@@ -146,3 +147,19 @@ def _fixture_analysis(data: Path) -> None:
     out = apply_review(a, md, "2026-12-02")
     (data / "analysis").mkdir(parents=True, exist_ok=True)
     (data / "analysis" / "v2-pg-fixture.json").write_text(json.dumps(out, ensure_ascii=False), "utf-8")
+
+
+def _fixture_live(data: Path) -> None:
+    """관제 보기 녹화본 픽스처: 장난감 실행(FakeRun) 2개 — MetaDrive 결과가 아니다."""
+    import asyncio
+
+    from avp.live.fake import FakeRun
+    from avp.live.handle import LocalRunHandle
+    from avp.live.record import FIXTURE_SCRIPT, record_session
+    from avp.live.run import LiveScene
+
+    scenes = [LiveScene("fixture-dev-low-00000", "low", 0, "픽스처 · 장난감 실행 1"),
+              LiveScene("fixture-dev-mid-00001", "mid", 1, "픽스처 · 장난감 실행 2")]
+    rec = asyncio.run(record_session(scenes, lambda s, r: LocalRunHandle(FakeRun(s, r)), FIXTURE_SCRIPT,
+                                     code_commit="fixture"))
+    write_gz_json(rec, data / "live" / "recording.json.gz")

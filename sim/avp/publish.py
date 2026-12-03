@@ -243,6 +243,10 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
             conn.close()
         (out_dir / "lineage.json").write_text(json.dumps(lin, ensure_ascii=False, separators=(",", ":")), "utf-8")
     (out_dir / "scorecard.json").write_text(json.dumps(scorecard, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    live = data_dir / "live" / "recording.json.gz"  # 관제 보기 녹화본 (python -m avp live record)
+    if live.exists():
+        (out_dir / "live").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(live, out_dir / "live" / live.name)
     site_analysis = analysis_site(data_dir)
     if site_analysis:
         (out_dir / "analysis.json").write_text(json.dumps(site_analysis, ensure_ascii=False, separators=(",", ":")),

@@ -88,6 +88,10 @@ def main(argv: list[str] | None = None) -> int:
     lv_serve = lv_sub.add_parser("serve", help="로컬 관제 서버 (WebSocket /live, 상태 /health)")
     lv_serve.add_argument("--host", default="127.0.0.1", help="기본은 이 컴퓨터에서만 접속")
     lv_serve.add_argument("--port", type=int, default=8765)
+    lv_scenes = lv_sub.add_parser("scenes", help="관제 장면 규칙 선정 → sim/avp/live/scenes.json")
+    lv_scenes.add_argument("--data", default="../data")
+    lv_rec = lv_sub.add_parser("record", help="관제 세션 녹화본 만들기 (정해진 명령 포함, 시계 없이 끝까지)")
+    lv_rec.add_argument("--out", default="../data/live/recording.json.gz")
 
     args = parser.parse_args(argv)
     if args.cmd == "run":
@@ -313,6 +317,30 @@ def main(argv: list[str] | None = None) -> int:
             print(f"관제 서버: ws://{args.host}:{args.port}/live · 장면 {', '.join(s.scene_id for s in scenes)}")
             uvicorn.run(create_app(LiveConfig(scenes, ProcessRunHandle)), host=args.host, port=args.port,
                         log_level="warning")
+        elif args.live_cmd == "scenes":
+            from avp.live.scenes import PRESET_PATH, scene_rows, select_live_scenes, write_preset
+
+            scenes = select_live_scenes(scene_rows(Path(args.data)))
+            write_preset(scenes)
+            for s in scenes:
+                print(f"{s.scene_id}  {s.reason}")
+            print(f"→ {PRESET_PATH.name} (커밋하세요)")
+        elif args.live_cmd == "record":
+            import asyncio
+            import time
+
+            from avp.frames import write_gz_json
+            from avp.live.handle import ProcessRunHandle
+            from avp.live.record import record_session
+            from avp.live.scenes import load_preset
+
+            t0 = time.perf_counter()
+            rec = asyncio.run(record_session(load_preset(), ProcessRunHandle))
+            n = write_gz_json(rec, Path(args.out))
+            end = rec["entries"][-1]["msg"]
+            frames = sum(1 for e in rec["entries"] if e["msg"]["type"] == "frame")
+            print(f"녹화본 → {args.out}: 메시지 {len(rec['entries'])}개(프레임 {frames}), gzip {n / 1024:.0f}KB, "
+                  f"{end['stats']['ticks'] / 10:.1f}초 분량, 만드는 데 {time.perf_counter() - t0:.1f}초")
     elif args.cmd == "nrt":
         from avp import nrt as nrt_mod
 
