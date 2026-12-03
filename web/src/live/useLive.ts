@@ -20,6 +20,8 @@ export interface UseLive {
   replay: () => void
   reconnect: () => void
   watchRecording: () => void
+  /** 프레임 at과 같은 기준의 지금 시각(ms): 실시간 = Date.now, 녹화본 = 녹화 시계 */
+  nowMs: () => number
 }
 
 export function useLive(search: string): UseLive {
@@ -82,6 +84,7 @@ export function useLive(search: string): UseLive {
   const replay = useCallback(() => playerRef.current?.restart(), [])
   const reconnect = useCallback(() => connRef.current?.connect(), [])
   const watchRecording = useCallback(() => setMode('recording'), [])
+  const nowMs = useCallback(() => (mode === 'live' ? Date.now() : (playerRef.current?.elapsed() ?? 0)), [mode])
 
-  return { state, mode, notice, serverUrl: url, recording, send: mode === 'live' ? send : undefined, select, replay, reconnect, watchRecording }
+  return { state, mode, notice, serverUrl: url, recording, send: mode === 'live' ? send : undefined, select, replay, reconnect, watchRecording, nowMs }
 }

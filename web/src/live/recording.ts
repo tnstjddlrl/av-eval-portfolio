@@ -61,6 +61,11 @@ export class RecordingPlayer {
     this.start()
   }
 
+  /** 녹화 시계(ms): 프레임의 at(at_ms)과 같은 기준 — 화면이 보간할 시각을 고를 때 쓴다 */
+  elapsed(): number {
+    return this.clock.now() - this.t0
+  }
+
   stop(): void {
     if (this.timer !== null) this.clock.clearTimeout(this.timer)
     this.timer = null

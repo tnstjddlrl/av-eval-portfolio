@@ -33,8 +33,9 @@ export interface RunView {
   vTargetKmh: number | null
   progress: number
   outcome: LiveOutcome | null
-  /** 마지막 충돌 위험 이벤트의 충돌 예상 시간(초) */
+  /** 마지막 충돌 위험 이벤트의 충돌 예상 시간(초)과 그 시각(시뮬레이션 초) */
   risk: number | null
+  riskT: number | null
   /** 마지막 프레임을 받은 시각 (실시간 = 이 컴퓨터 ms, 녹화본 = 녹화 ms) */
   receivedAt: number
 }
@@ -140,6 +141,7 @@ function newRun(info: { run: number; scene_id: string; density: string; seed: nu
     progress: 0,
     outcome: null,
     risk: null,
+    riskT: null,
     receivedAt: 0,
   }
 }
@@ -203,7 +205,7 @@ function onServer(s: LiveState, msg: ServerMsg, at: number): LiveState {
         return pushEvent(updateRun(s, msg.run, (r) => ({ ...r, state: msg.state })), at, msg.run, 'state', fill(key, { n }))
       }
       if (msg.kind === 'risk') {
-        return pushEvent(updateRun(s, msg.run, (r) => ({ ...r, risk: msg.ttc_s })), at, msg.run, 'risk', fill('live.ev.risk', { n, ttc: msg.ttc_s }))
+        return pushEvent(updateRun(s, msg.run, (r) => ({ ...r, risk: msg.ttc_s, riskT: msg.t })), at, msg.run, 'risk', fill('live.ev.risk', { n, ttc: msg.ttc_s }))
       }
       return pushEvent(
         updateRun(s, msg.run, (r) => ({ ...r, outcome: msg.outcome, state: 'ended' })),
