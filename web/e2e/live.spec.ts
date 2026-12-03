@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib'
 import { expect, test } from '@playwright/test'
 import { mockLiveServer, SERVER } from './live-mock'
 
@@ -9,9 +10,12 @@ test('메뉴에서 관제 보기 — 녹화본 재생, 명령 버튼은 꺼짐',
   await expect(page).toHaveURL(/\/live$/)
   await expect(page.getByRole('heading', { level: 1 })).toContainText('녹화본')
   await expect(page.locator('.live-badge')).toHaveText('녹화본')
-  const rec = await (await page.request.get('/data/live/recording.json.gz')).body()
-  expect(rec.length).toBeGreaterThan(100)
-  await expect(page.getByRole('article')).toHaveCount(2)
+  // 실행 수는 녹화본의 ready에서 읽는다(픽스처 2개, 배포본 4개 — 같은 시험을 배포본에도 돌린다)
+  const raw = await (await page.request.get('/data/live/recording.json.gz')).body()
+  const rec = JSON.parse((raw[0] === 0x1f ? gunzipSync(raw) : raw).toString()) as { entries: { msg: { type: string; runs?: unknown[] } }[] }
+  const runs = rec.entries.find((e) => e.msg.type === 'ready')!.msg.runs!.length
+  expect(runs).toBeGreaterThanOrEqual(2)
+  await expect(page.getByRole('article')).toHaveCount(runs)
   await expect(events(page)).toContainText('10~60km/h', { timeout: 15_000 })
   await expect(events(page)).toContainText('거절')
   await expect(page.getByRole('article').first().getByRole('button', { name: '정지' })).toBeDisabled()
