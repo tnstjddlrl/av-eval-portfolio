@@ -98,10 +98,12 @@ class LiveSession:
         n = 0
         while len(self._ended) < len(self.handles):
             if self.tick_s > 0:
-                delay = t0 + n * self.tick_s - loop.time()
+                target = t0 + n * self.tick_s
+                delay = target - loop.time()
                 if delay > 0:
                     await asyncio.sleep(delay)
-                self._late_ms.append(max(0.0, -delay) * 1000.0)
+                # 지연 = 이 틱을 실제로 시작한 시각 − 목표 시각 (앞 틱이 넘친 것 + 잠에서 늦게 깬 것)
+                self._late_ms.append(max(0.0, loop.time() - target) * 1000.0)
             else:
                 await asyncio.sleep(0)  # 시계 없이 돌 때도 받기·보내기 작업에 차례를 준다
             if on_tick:

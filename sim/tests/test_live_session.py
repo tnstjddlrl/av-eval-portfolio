@@ -190,3 +190,30 @@ def test_process_handle_close_kills_worker():
             await task
 
     asyncio.run(go())
+
+
+def test_tick_lateness_is_measured_after_waking():
+    """틱 지연 = 실제로 그 틱을 시작한 시각 − 목표 시각. 실행 한 번이 틱(0.05초)보다 오래 걸리면 지연으로 잡힌다."""
+
+    class SlowShort(LocalRunHandle):
+        n = 0
+
+        async def step(self, cmds):
+            await asyncio.sleep(0.08)
+            res = await super().step(cmds)
+            self.n += 1
+            if self.n == 6:
+                res = {**res, "ended": "arrived"}
+            return res
+
+    async def go():
+        box = Outbox()
+        s = LiveSession(SCENES[:1], lambda sc, r: SlowShort(FakeRun(sc, r)), box, tick_s=0.05)
+        await s.start()
+        await s.run()
+        await s.close()
+        return drain(box)[-1]
+
+    end = asyncio.run(go())
+    assert end["type"] == "end" and end["stats"]["ticks"] == 6
+    assert end["stats"]["late_p95_ms"] >= 40
