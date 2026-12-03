@@ -103,3 +103,17 @@ def test_train_scene_frac_uses_fewer_train_scenes_same_val(tmp_path):
     part = train([data], tmp_path / "p", epochs=1, batch=8, seed=0, val_frac=0.33, device="cpu", scene_frac=0.5)
     assert full["scenes"] == {"train": 6, "val": 3} and part["scenes"] == {"train": 3, "val": 3}
     assert part["scene_frac"] == 0.5 and full["scene_frac"] == 1.0
+
+
+def test_load_bundles_equals_plain_concatenation(tmp_path):  # 메모리 절약 읽기가 값·순서를 바꾸지 않음
+    from avp.e2e.shards import read_shard, shard_paths
+    from avp.e2e.train import load_bundles
+
+    for i, n in enumerate((3, 1, 4)):
+        _scene(tmp_path, f"dev-high-{i:05d}", n, i)
+    data = load_bundles([tmp_path])
+    parts = [read_shard(p) for p in shard_paths([tmp_path])]
+    for k in ("img", "speed", "cmd", "wp"):
+        ref = np.concatenate([r[k] for r, _ in parts])
+        assert data[k].dtype == ref.dtype and np.array_equal(data[k], ref)
+    assert list(data["scene"]) == [m["scene_id"] for r, m in parts for _ in range(len(r["k"]))]

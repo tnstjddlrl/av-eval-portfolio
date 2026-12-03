@@ -18,18 +18,32 @@ WP_WEIGHT = torch.tensor([1.5, 1.4, 1.3, 1.2, 1.1, 1.0])  # 가까운 점을 조
 
 
 def load_bundles(dirs: Sequence[Path]) -> dict:
-    """데이터 묶음(폴더)들을 읽어 한 배열로. 시험용 파일이 섞이면 ValueError."""
-    parts: dict[str, list] = {"img": [], "speed": [], "cmd": [], "wp": [], "scene": []}
+    """데이터 묶음(폴더)들을 읽어 한 배열로. 시험용 파일이 섞이면 ValueError.
+
+    파일별 배열을 다 읽은 뒤 미리 잡은 큰 배열에 옮기며 하나씩 놓는다 — concatenate처럼 순간 메모리가 2배가 되지 않게
+    (DAgger 3라운드 뒤 이미지만 약 4.7GB, 16GB 맥).
+    """
+    chunks: list = []
     for p in shard_paths(dirs):
         rows, meta = read_shard(p)
         if meta.get("split") != "dev" or str(meta.get("scene_id", "")).startswith("test-"):
             raise ValueError(f"{TEST_REFUSED}: {p.name}")
-        for k in ("img", "speed", "cmd", "wp"):
-            parts[k].append(rows[k])
-        parts["scene"].append(np.full(len(rows["k"]), meta["scene_id"], dtype=object))
-    if not parts["img"]:
+        chunks.append(({k: rows[k] for k in ("img", "speed", "cmd", "wp")}, meta["scene_id"]))
+    if not chunks:
         raise ValueError("데이터 파일이 없습니다")
-    return {k: np.concatenate(v) for k, v in parts.items()}
+    n = sum(len(r["speed"]) for r, _ in chunks)
+    out = {k: np.empty((n, *v.shape[1:]), dtype=v.dtype) for k, v in chunks[0][0].items()}
+    scene = np.empty(n, dtype=object)
+    i = 0
+    for c in range(len(chunks)):
+        rows, sid = chunks[c]
+        chunks[c] = None
+        m = len(rows["speed"])
+        for k in out:
+            out[k][i:i + m] = rows[k]
+        scene[i:i + m] = sid
+        i += m
+    return {**out, "scene": scene}
 
 
 def split_by_scene(scene: np.ndarray, val_frac: float, seed: int) -> tuple[np.ndarray, np.ndarray]:
