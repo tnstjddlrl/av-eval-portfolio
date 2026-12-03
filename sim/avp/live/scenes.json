@@ -1,0 +1,26 @@
+[
+ {
+  "scene_id": "dev-low-00018",
+  "density": "low",
+  "seed": 18,
+  "reason": "교통량 적음 · 도착 장면 중 소요 시간 중앙값"
+ },
+ {
+  "scene_id": "dev-mid-00047",
+  "density": "mid",
+  "seed": 47,
+  "reason": "교통량 중간 · 도착 장면 중 소요 시간 중앙값"
+ },
+ {
+  "scene_id": "dev-high-00087",
+  "density": "high",
+  "seed": 87,
+  "reason": "교통량 많음 · 도착 장면 중 소요 시간 중앙값"
+ },
+ {
+  "scene_id": "dev-mid-00002",
+  "density": "mid",
+  "seed": 2,
+  "reason": "교통량 중간 · 시드 순서상 첫 차량 충돌"
+ }
+]

@@ -3,7 +3,7 @@
 시뮬레이터(MetaDrive)에서 자율주행 개발 흐름을 끝까지 돌려 보고, 그것을 평가하는 도구를 만든 웹 개발자의 포트폴리오입니다.
 
 - 사이트: https://av-eval-portfolio.vercel.app
-- v1 차선 유지(Pure Pursuit + IDM + 곡선 앞 감속)와 v2 차선 변경·회피(Frenet 후보 궤적 + 비용 선택)를 MetaDrive 합성 장면 600개(개발용 300 / 시험용 300)와 **nuScenes 실제 도로 장면 264개**(개발용 129 / 시험용 135, 기록 재생)에서 평가하고, 결과를 브라우저 3D 재생·버전 비교·성적표·실패 분석·MetaDrive 실제 렌더링 영상으로 보여줍니다. 장면마다 **MCAP 파일**(Foxglove 스키마)을 브라우저에서 만들어 내려받을 수 있고, 성적표의 숫자마다 **어느 실행·코드·데이터에서 나왔는지(계보)** 를 펼쳐 볼 수 있습니다(실행·데이터 원장, SQLite). 개발용 실패는 **실패 분석 AI 에이전트**(Claude API, 도구 6개)가 유형별로 조사해 근거가 붙은 원인 초안을 쓰고, 본인이 검증한 것만 사이트에 도구 호출 기록과 함께 싣습니다(결정 기록 0011).
+- v1 차선 유지(Pure Pursuit + IDM + 곡선 앞 감속)와 v2 차선 변경·회피(Frenet 후보 궤적 + 비용 선택)를 MetaDrive 합성 장면 600개(개발용 300 / 시험용 300)와 **nuScenes 실제 도로 장면 264개**(개발용 129 / 시험용 135, 기록 재생)에서 평가하고, 결과를 브라우저 3D 재생·버전 비교·성적표·실패 분석·MetaDrive 실제 렌더링 영상으로 보여줍니다. 장면마다 **MCAP 파일**(Foxglove 스키마)을 브라우저에서 만들어 내려받을 수 있고, 성적표의 숫자마다 **어느 실행·코드·데이터에서 나왔는지(계보)** 를 펼쳐 볼 수 있습니다(실행·데이터 원장, SQLite). 개발용 실패는 **실패 분석 AI 에이전트**(Claude API, 도구 6개)가 유형별로 조사해 근거가 붙은 원인 초안을 쓰고, 본인이 검증한 것만 사이트에 도구 호출 기록과 함께 싣습니다(결정 기록 0011). **다중 실행 관제**(관제 보기)는 장면 4개를 v2로 동시에 돌려 WebSocket으로 실시간 송출하고, 정지·재개·목표 속도 명령과 그 응답·상태 변화를 보여 줍니다. 재연결하면 서버가 결정론적 시뮬레이션을 빨리 감아 이어서 보냅니다. 서버는 호스팅하지 않으므로 사이트는 같은 메시지 형식의 녹화본을 재생합니다(결정 기록 0013).
 
 ## 시험용 세트 결과 (버전을 확정한 뒤 실행, 숫자로만 공개)
 
@@ -35,7 +35,7 @@
 ## 구조
 
 ```
-sim/   Python 3.11 · MetaDrive 0.4.3 — 운전자(참고선, v1, v2), 평가 러너, 실패 자동 분류·지도 결함 검사, 지표·신뢰구간, 사이트 데이터 묶음, MetaDrive 영상, 회귀 시험
+sim/   Python 3.11 · MetaDrive 0.4.3 — 운전자(참고선, v1, v2), 평가 러너, 실패 자동 분류·지도 결함 검사, 지표·신뢰구간, 사이트 데이터 묶음, MetaDrive 영상, 회귀 시험, 관제 서버(FastAPI WebSocket, sim/avp/live)
 web/   React · TypeScript · Vite · react-three-fiber — 정적 사이트(서버 없음), MCAP 내보내기(@mcap/core, Foxglove 스키마)
 docs/  설계 문서, 구현 계획, 결정 기록(decisions/), 원리 자료·예상 면접 질문(gates/)
 ```
@@ -56,6 +56,9 @@ uv run python -m avp analyze --dry-run                                  # 실패
 uv run python -m avp analyze --driver v2 --budget-usd 6                 # 실패 분석 AI 에이전트 (키: 저장소 루트 claudekey, git 제외)
 uv run python -m avp analysis accept                                    # data/analysis/*.review.md 에서 '검증: 예'인 것만 공개 대상으로
 uv run python -m avp summary --data ../data
+uv run python -m avp live scenes --data ../data                          # 관제 장면 규칙 선정 → sim/avp/live/scenes.json
+uv run python -m avp live record                                        # 관제 녹화본 → ../data/live/recording.json.gz (publish가 사이트로 복사)
+uv run python -m avp live serve                                         # 로컬 관제 서버 ws://127.0.0.1:8765/live → 사이트 /live?server=ws://localhost:8765
 uv run python -m avp clips --data ../data                               # MetaDrive 영상 (창이 열림, macOS 우회 포함)
 uv run python -m avp publish --data ../data --out ../web/public/data
 uv run python -m avp release-check --repo ..                            # 공개 전 검사

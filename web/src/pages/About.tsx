@@ -3,6 +3,7 @@ import aiDisclosure from '../content/ko/ai-disclosure.md?raw'
 import evaluation from '../content/ko/evaluation-method.md?raw'
 import failureAgent from '../content/ko/failure-agent.md?raw'
 import limitations from '../content/ko/limitations.md?raw'
+import liveMonitoring from '../content/ko/live-monitoring.md?raw'
 import mcapFoxglove from '../content/ko/mcap-foxglove.md?raw'
 import runLedger from '../content/ko/run-ledger.md?raw'
 import realScenes from '../content/ko/real-scenes.md?raw'
@@ -21,6 +22,7 @@ const SECTIONS: { id: string; title: string; body: ReactNode }[] = [
   { id: 'real-scenes', title: '실제 도로 장면 평가', body: <Markdown source={realScenes} /> },
   { id: 'web-tool', title: '웹 평가 도구는 어떻게 만들었나', body: <Markdown source={webTool} /> },
   { id: 'mcap', title: 'MCAP·Foxglove로 보기', body: <Markdown source={mcapFoxglove} /> },
+  { id: 'live-monitoring', title: '다중 실행 관제와 명령 채널', body: <Markdown source={liveMonitoring} /> },
   { id: 'ledger', title: '실행·데이터 원장', body: <Markdown source={runLedger} /> },
   { id: 'failure-agent', title: '실패 분석 에이전트', body: <Markdown source={failureAgent} /> },
   { id: 'limitations', title: '알려진 한계', body: <Markdown source={limitations} /> },

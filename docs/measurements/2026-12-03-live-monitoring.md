@@ -1,0 +1,49 @@
+# 다중 실행 관제 측정 (2026-12-03)
+
+- 기계: Apple M3 맥북 16GB, 로컬(서버·브라우저 같은 컴퓨터)
+- 장면: `sim/avp/live/scenes.json` 4개 (dev-low-00018, dev-mid-00047, dev-high-00087, dev-mid-00002), 운전자 v2 1.0.0
+- 실행마다 MetaDrive 프로세스 하나(spawn)
+
+## 1. 세션 시작·이어받기·틱 지연
+
+측정 스크립트는 `sim/tools/live_measure.py`(`LiveSession` + `ProcessRunHandle`)입니다. 세션 시작과 이어받기는 3번 쟀습니다. 실시간 세션은 0.1초 시계로 30초 동안 돌렸습니다.
+
+```text
+환경: arm64 · macOS 26.5.2 · Python 3.11.15
+시도 1: 세션 시작(프로세스 4개 + MetaDrive 준비) 2.23초 · 이어받기(last_k=300, 4실행) 4.79초
+시도 2: 세션 시작(프로세스 4개 + MetaDrive 준비) 1.64초 · 이어받기(last_k=300, 4실행) 4.94초
+시도 3: 세션 시작(프로세스 4개 + MetaDrive 준비) 2.72초 · 이어받기(last_k=300, 4실행) 6.75초
+실시간 세션 30초(300틱, 4실행): 틱 지연 중앙값 1.1ms · p95 4.0ms · 최대 66.7ms · 버린 프레임 1196(읽는 쪽 없음 → 실행마다 최신 1개만 남김)
+```
+
+- "버린 프레임"은 이 측정에서 아무도 읽지 않았기 때문입니다(실행마다 최신 1개만 남김 = 역압 규칙 그대로).
+- 틱 지연 = 그 틱을 실제로 시작한 시각 − 목표 시각입니다. 처음에는 잠들기 전에만 계산해서 늘 0이 나왔습니다. 잠에서 깬 뒤 재도록 고쳤습니다.
+
+## 2. 녹화본
+
+```text
+메시지 2324개 (프레임 2300), gzip 370KB, 끝 75.0초
+  #1 끝: arrived (45.0초)
+  #4 끝: crash_vehicle (45.2초)
+  #2 끝: arrived (64.4초)
+  #3 끝: arrived (75.0초)
+```
+
+명령을 보내지 않은 실행(#1은 거절된 명령만 받음, #4는 명령 없음)은 일괄 평가 결과(`data/runs/v2`)와 같게 끝났습니다. 일괄 평가에서 dev-low-00018은 45.0초 도착, dev-mid-00002는 45.2초 차량 충돌입니다.
+
+## 3. 실제 서버 + 브라우저 (`web/scripts/live-verify.mjs`, Playwright + `pnpm dev` + `python -m avp live serve`)
+
+```text
+ready ms 4104 first frame ms 4106 workers 4
+before kill: #3 state 정지 workers 4
+after SIGKILL 3s: workers left 0
+resumed after kill ms 9384 #3 state 정지 #1 target 목표 20km/h
+end stats {"ticks":784,"late_p95_ms":0,"dropped":0}
+workers after end 0
+workers after server stop 0
+```
+
+- 순서: 연결 → #3 정지 → #1 목표 속도 20(수락)·75(거절) → 서버 SIGKILL → 3초 뒤 재시작 → 이어받음 → 끝까지
+- #3은 이어받은 뒤에도 정지 상태였고, 90초 시간 제한으로 끝났습니다. 이어받은 서버에서 784틱이 돌았습니다.
+- workers = `multiprocessing.spawn` 자식 프로세스 수입니다.
+- 이 검증 때의 `late_p95_ms`는 위 1의 측정 방식 수정 전 값입니다(늘 0).
