@@ -4,6 +4,10 @@
 ① 실시간 속도 제한(ForceFPS)이 켜져 물리 한 번(0.02초)마다 잠들고 ② 이미지 관측이 매 스텝 카메라를 렌더링한다.
 그래서 "초당 약 10장, 해상도와 무관"이었다. 제한을 끄고, 관측은 상태만 받고, 카메라는 운전자가 필요할 때만 찍는다
 → v2 계산 포함 한 스텝 약 35ms, 한 장 약 20ms (M3, 2026-12-03 확인 실험).
+
+메모리: 지형 셰이더가 도로·차선을 그리는 '의미 지도' 텍스처가 1024m × 22픽셀/m = 22528² float(약 2GB, GPU 사본 별도)라
+작업자 하나가 약 4.6GB였다(16GB 맥에서 병렬 수집이 스왑으로 10배 느려짐). MetaDrive가 2048m 지역에 쓰는 11픽셀/m로
+낮추면 약 2.9GB, env 생성 7.5→5.0초, 화면 차이 평균 0.5/255(차선 굵기는 int(ppm/11)픽셀로 같은 9cm) — 작업 8 확인.
 """
 from __future__ import annotations
 
@@ -14,6 +18,7 @@ CROP_TOP = 32  # 위 1/3은 하늘 — 잘라서 64×160만 모델에 넣는다
 IMG_SHAPE = (CAM_H - CROP_TOP, CAM_W, 3)
 CAM_POS = (0.0, 0.8, 1.5)  # 차 중심 기준 (옆, 앞, 위) m
 CAM_HPR = (0.0, 0.0, 0.0)
+SEMANTIC_PPM = 11  # 지형 의미 지도 픽셀/m (MetaDrive 기본 22 — 위 설명)
 
 _camera_cls = None
 
@@ -57,6 +62,13 @@ def _mac_rgb_camera():
     return MacRGBCamera
 
 
+def _limit_semantic_map() -> None:
+    """지형 의미 지도 해상도를 SEMANTIC_PPM으로. 지형을 그리는 env(카메라)에만 효과 — 화면 없는 평가는 지형 텍스처를 안 만든다."""
+    from metadrive.constants import TerrainProperty
+
+    TerrainProperty.get_semantic_map_pixel_per_meter = classmethod(lambda cls: SEMANTIC_PPM)
+
+
 def camera_env_config() -> dict:
     """카메라를 쓰는 운전자의 MetaDrive 설정 (make_env / make_real_env의 extra_config)."""
     from metadrive.obs.state_obs import LidarStateObservation
@@ -64,6 +76,7 @@ def camera_env_config() -> dict:
     from avp.sim.mac_render import apply_mac_render_patch
 
     apply_mac_render_patch()
+    _limit_semantic_map()
     return {
         "image_observation": True,  # 렌더링 엔진과 카메라 센서를 만들게 한다
         "agent_observation": LidarStateObservation,  # 관측은 상태만 — 매 스텝 카메라를 렌더링하지 않게
