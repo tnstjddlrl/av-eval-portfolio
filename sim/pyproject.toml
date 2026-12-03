@@ -8,6 +8,9 @@ dependencies = [
     "fastapi==0.165.0",
     "metadrive-simulator==0.4.3",
     "numpy==2.4.6",
+    "onnx==1.23.2",
+    "onnxruntime==1.32.0",
+    "torch==2.15.0",
     "uvicorn[standard]==0.55.0",
 ]
 
@@ -31,3 +34,12 @@ markers = [
     "render: 화면 창을 여는 MetaDrive 렌더링 테스트 (기본 실행에서 제외)",
 ]
 addopts = "-m 'not render'"
+
+# 리눅스(CI)는 CPU 전용 PyTorch — 기본 PyPI 휠은 CUDA 패키지(수 GB)를 함께 받는다. 맥은 PyPI 휠(MPS 지원).
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

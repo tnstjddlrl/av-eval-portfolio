@@ -119,6 +119,14 @@ def main(argv: list[str] | None = None) -> int:
     e2c.add_argument("--student", default=None, help="DAgger: 학생 ONNX 모델")
     e2c.add_argument("--workers", type=int, default=4)
     e2c.add_argument("--out", default=None, help="기본 ../data/e2e/<tag>")
+    e2t = e2_sub.add_parser("train", help="학습(MPS): 데이터 묶음 폴더들 → model.pt·train.json")
+    e2t.add_argument("bundles", nargs="+", help="데이터 묶음 폴더(../data/e2e/bc 등)")
+    e2t.add_argument("--out", required=True)
+    e2t.add_argument("--epochs", type=int, default=20)
+    e2t.add_argument("--batch", type=int, default=128)
+    e2t.add_argument("--lr", type=float, default=1e-3)
+    e2t.add_argument("--seed", type=int, default=0)
+    e2t.add_argument("--device", default=None)
 
     args = parser.parse_args(argv)
     if args.cmd == "run":
@@ -387,6 +395,12 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     paths = collect(args.split, _parse_seeds(args.seeds), args.density.split(","), out, **kw)
                 print(f"수집 {len(paths)}장면 → {out}")
+            elif args.e2e_cmd == "train":
+                from avp.e2e.train import train
+
+                info = train([Path(b) for b in args.bundles], Path(args.out), epochs=args.epochs, batch=args.batch,
+                             lr=args.lr, seed=args.seed, device=args.device)
+                print(f"학습 끝: 표본 {info['samples']}, 파라미터 {info['params']:,}, {info['seconds']}초 → {args.out}")
         except ValueError as e:
             print(e, file=sys.stderr)
             return 1
