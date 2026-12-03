@@ -55,3 +55,32 @@ def test_cli_collect_refuses_test_and_parses_seeds(tmp_path, capsys):
     assert main(["e2e", "collect", "--split", "test", "--out", str(tmp_path)]) == 1
     assert main(["e2e", "collect", "--seeds", "10000", "--out", str(tmp_path)]) == 1
     assert "시험용" in capsys.readouterr().err
+
+
+def test_write_shard_leaves_no_partial_file_on_failure(tmp_path, monkeypatch):  # 긴 수집이 끊겨도 깨진 파일 없음
+    import avp.e2e.shards as shards
+
+    def boom(f, **kw):
+        f.write(b"partial")
+        raise OSError("disk")
+
+    monkeypatch.setattr(shards.np, "savez_compressed", boom)
+    with pytest.raises(OSError):
+        write_shard(tmp_path / "dev-low-00000-bc.npz", _rows(), {"scene_id": "dev-low-00000", "split": "dev"})
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_collect_resume_skips_scenes_with_valid_files(tmp_path, monkeypatch):
+    import avp.e2e.collect as col
+
+    seen = []
+    monkeypatch.setattr(col, "_pool_map", lambda jobs, workers: seen.extend(jobs) or
+                        [str(tmp_path / f"dev-low-{j[1][1]:05d}-bc.npz") for j in jobs])
+    write_shard(tmp_path / "dev-low-00001-bc.npz", _rows(), {"scene_id": "dev-low-00001", "split": "dev"})
+    (tmp_path / "dev-low-00002-bc.npz").write_bytes(b"broken")  # 깨진 파일은 다시 모은다
+    paths = col.collect("dev", [0, 1, 2], ["low"], tmp_path, tag="bc", resume=True)
+    assert [j[1] for j in seen] == [("low", 0), ("low", 2)]
+    assert sorted(paths) == sorted(str(tmp_path / f"dev-low-{s:05d}-bc.npz") for s in (0, 1, 2))
+    seen.clear()
+    col.collect("dev", [0, 1, 2], ["low"], tmp_path, tag="bc")
+    assert len(seen) == 3  # resume 없이는 전부

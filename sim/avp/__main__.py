@@ -120,6 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     e2c.add_argument("--student", default=None, help="DAgger: 학생 ONNX 모델")
     e2c.add_argument("--workers", type=int, default=4)
     e2c.add_argument("--out", default=None, help="기본 ../data/e2e/<tag>")
+    e2c.add_argument("--resume", action="store_true", help="이미 온전한 파일이 있는 장면은 건너뛴다(끊긴 수집 이어서)")
     e2t = e2_sub.add_parser("train", help="학습(MPS): 데이터 묶음 폴더들 → model.pt·train.json")
     e2t.add_argument("bundles", nargs="+", help="데이터 묶음 폴더(../data/e2e/bc 등)")
     e2t.add_argument("--out", required=True)
@@ -401,7 +402,8 @@ def main(argv: list[str] | None = None) -> int:
 
                 out = Path(args.out or f"../data/e2e/{args.tag}")
                 kw = dict(tag=args.tag, every=args.every, noise=args.noise, beta=args.beta,
-                          student_model=Path(args.student) if args.student else None, workers=args.workers)
+                          student_model=Path(args.student) if args.student else None, workers=args.workers,
+                          resume=args.resume)
                 if args.real:
                     from avp.sim.real import load_scene_list
 

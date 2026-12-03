@@ -16,7 +16,7 @@ import numpy as np
 from avp.e2e.commands import command_at
 from avp.e2e.follow import follow_waypoints
 from avp.e2e.labels import teacher_waypoints
-from avp.e2e.shards import write_shard
+from avp.e2e.shards import is_valid_shard, write_shard
 from avp.sim.env import HORIZON, SPLIT_SEEDS, scene_id
 from avp.sim.extract import max_steer_rad
 
@@ -114,21 +114,32 @@ def _pool_map(jobs: list[tuple], workers: int) -> list[str]:
         return sorted(pool.map(_job, jobs, chunksize=1))
 
 
+def _run_jobs(jobs: list[tuple], sids: list[str], out_dir: Path, tag: str, workers: int, resume: bool) -> list[str]:
+    """resume이면 이미 온전한 파일이 있는 장면은 건너뛴다(긴 수집을 끊긴 데서 이어서)."""
+    done = [str(Path(out_dir) / f"{sid}-{tag}.npz") for sid in sids]
+    todo = [j for j, p in zip(jobs, done) if not (resume and is_valid_shard(Path(p)))]
+    kept = [p for p in done if resume and is_valid_shard(Path(p))]
+    return sorted(kept + _pool_map(todo, workers))
+
+
 def collect(split: str, seeds: Sequence[int], densities: Sequence[str], out_dir: Path, *, tag: str, every: int = 2,
             noise: float = 0.0, beta: float = 1.0, student_model: Path | None = None, workers: int = 4,
-            seed: int = 0) -> list[str]:
+            seed: int = 0, resume: bool = False) -> list[str]:
     """합성 개발용 장면들(시드 × 교통량)을 모은다."""
     _check_dev(split, seeds)
     jobs = [("pg", (d, s), str(out_dir), tag, every, noise, beta, str(student_model) if student_model else None,
              seed * 100_003 + i) for i, (d, s) in enumerate((d, s) for d in densities for s in seeds)]
-    return _pool_map(jobs, workers)
+    sids = [scene_id("dev", d, s) for d in densities for s in seeds]
+    return _run_jobs(jobs, sids, out_dir, tag, workers, resume)
 
 
 def collect_real(split: str, entries: Sequence[dict], db: Path, out_dir: Path, *, tag: str, every: int = 2,
                  noise: float = 0.0, beta: float = 1.0, student_model: Path | None = None, workers: int = 4,
-                 seed: int = 0) -> list[str]:
+                 seed: int = 0, resume: bool = False) -> list[str]:
     """실제 장면(nuScenes 변환 DB) 개발용 entries를 모은다."""
     _check_dev(split)
     jobs = [("real", (str(db), e), str(out_dir), tag, every, noise, beta, str(student_model) if student_model else None,
              seed * 100_003 + i) for i, e in enumerate(entries)]
-    return _pool_map(jobs, workers)
+    from avp.sim.real import real_scene_id
+
+    return _run_jobs(jobs, [real_scene_id("dev", e["number"]) for e in entries], out_dir, tag, workers, resume)

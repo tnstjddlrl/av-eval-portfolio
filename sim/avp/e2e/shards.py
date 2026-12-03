@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -20,8 +21,22 @@ def write_shard(path: Path, rows: dict, meta: dict) -> None:
             raise ValueError(f"{key} 모양이 {arr.shape} — ({n}, {shape})이어야 합니다")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(path, **{k: np.asarray(rows[k], dtype=DTYPES[k]) for k in SHAPES},
-                        meta=np.array(json.dumps(meta, ensure_ascii=False)))
+    tmp = path.with_name(path.name + ".part")  # 다 쓴 뒤 이름을 바꾼다 — 끊겨도 *.npz는 늘 완전한 파일
+    try:
+        with open(tmp, "wb") as f:
+            np.savez_compressed(f, **{k: np.asarray(rows[k], dtype=DTYPES[k]) for k in SHAPES},
+                                meta=np.array(json.dumps(meta, ensure_ascii=False)))
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def is_valid_shard(path: Path) -> bool:
+    try:
+        read_shard(path)
+        return True
+    except Exception:  # noqa: BLE001 — 없거나 깨진 파일
+        return False
 
 
 def read_shard(path: Path) -> tuple[dict, dict]:
