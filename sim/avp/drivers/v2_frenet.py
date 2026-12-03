@@ -55,6 +55,7 @@ class V2Frenet:
         self.solid_pts = planning_solid_points(env)  # 실제 장면은 빈 배열(종료 규칙이 4m 경로 이탈, 결정 기록 0008)
         self.clearance = float(a.top_down_width) / 2.0 + 0.1
         self.commit: int | None = None  # 진행 중인 차선 변경의 목표 차선 번호
+        self.last_choice = None  # 마지막으로 고른 후보 (t, 세계 좌표 xy) — E2E 학습 라벨용, 비상 감속이면 None
 
     def _steer(self, env, path_xy: np.ndarray) -> float:
         a, p = env.agent, self.p
@@ -65,6 +66,7 @@ class V2Frenet:
 
     def act(self, env):
         a, p = env.agent, self.p
+        self.last_choice = None
         path = reference_path(env, ahead_m=80.0)
         if len(path) < 2:
             return [0.0, accel_to_throttle(-p.emergency_decel)], None
@@ -97,6 +99,7 @@ class V2Frenet:
         if best is None:  # 모든 후보가 막힘 → 현재 차선을 따라 비상 감속 (Review Focus 2)
             return [self._steer(env, path), accel_to_throttle(-p.emergency_decel)], tuple(map(tuple, path[:20]))
         xy = to_xy(path, best.s, best.d)
+        self.last_choice = (best.t, xy)
         target = min(opts, key=lambda o: abs(o[0] - best.d_target))[1]
         self.commit = target if target != cur else None
         if self.commit is not None:
