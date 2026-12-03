@@ -47,3 +47,26 @@ workers after server stop 0
 - #3은 이어받은 뒤에도 정지 상태였고, 90초 시간 제한으로 끝났습니다. 이어받은 서버에서 784틱이 돌았습니다.
 - workers = `multiprocessing.spawn` 자식 프로세스 수입니다.
 - 이 검증 때의 `late_p95_ms`는 위 1의 측정 방식 수정 전 값입니다(늘 0).
+
+## 4. 최종 검토 뒤: 세션 후반에 서버 강제 종료 (같은 스크립트, `KILL_AFTER_MS=40000`)
+
+최종 검토에서 문제가 나왔습니다. 처음 판은 빨리 감기가 끝난 뒤에야 보내기·받기를 시작했고, 그동안 pong이 나가지 않아 화면이 6초 만에 끊었습니다. 위 3의 시험은 프레임 약 115에서 죽여 이 문제가 드러나지 않았습니다. 고친 뒤 후반에서 다시 쟀습니다.
+
+```text
+ready ms 3088 first frame ms 3089 workers 4
+before kill: #3 state 정지 workers 4 #1 속도28km/h진행률진행 74%상태주행목표 속도목표 20km/h
+after SIGKILL 3s: workers left 0
+resumed after kill ms 28846 #3 state 정지 #1 target 목표 20km/h
+end stats {"ticks":437,"late_p95_ms":2,"dropped":0}
+workers after end 0
+workers after server stop 0
+```
+
+- 화면은 "프레임 463부터 이어받음"을 남겼습니다(#1~#3). #4는 그 전에 충돌로 끝나 이어받지 않았습니다.
+- 빨리 감기만 따로 쟀습니다(`LiveSession.resume`, 실행 4개, 시작 포함):
+
+```text
+last_k=300: 7.7초
+last_k=460: 9.7초
+last_k=600: 11.6초
+```
