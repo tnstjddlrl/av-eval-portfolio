@@ -80,3 +80,19 @@ def test_student_preprocess_matches_training(tmp_path):
     bi, bs, bc, _ = _batch(data, np.array([0]), "cpu", False, torch.Generator())
     want = load_model(tmp_path / "m" / "model.pt")(bi, bs, bc).detach().numpy()[0]
     assert np.abs(student(img, 7.0, 2) - want).max() < 1e-4
+
+
+def test_onnx_has_no_local_paths_or_debug_metadata(tmp_path):  # 모델 파일을 저장소에 커밋하므로 계정 경로가 들어가면 안 됨
+    from pathlib import Path
+
+    import onnx
+
+    from avp.e2e.export import export_onnx
+
+    out = tmp_path / "m.onnx"
+    export_onnx(_model_pt(tmp_path), out, version="1.0.0-dev", latency_runs=5)
+    raw = out.read_bytes()
+    assert str(Path.home()).encode() not in raw and b"/Users/" not in raw and b"stack_trace" not in raw
+    m = onnx.load(str(out))
+    assert all(len(n.metadata_props) == 0 for n in m.graph.node)
+    assert len(m.graph.metadata_props) == 0

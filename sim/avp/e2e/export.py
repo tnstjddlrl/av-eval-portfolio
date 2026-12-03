@@ -22,6 +22,21 @@ def _example(rng: np.random.Generator):
     return img, speed, cmd
 
 
+def _strip_debug_metadata(path: Path) -> None:
+    """dynamo 내보내기가 노드마다 남기는 디버그 정보(스택 추적 = 소스 파일 절대 경로, fx 노드 이름 등)를 지운다.
+    모델 파일은 저장소에 커밋하므로 계정 경로가 들어가면 안 된다. 계산 그래프·가중치는 그대로."""
+    import onnx
+
+    m = onnx.load(str(path))
+    graphs = [m.graph, *(f for f in m.functions)]
+    for g in graphs:
+        for n in g.node:
+            del n.metadata_props[:]
+    del m.graph.metadata_props[:]
+    del m.metadata_props[:]
+    onnx.save(m, str(path))
+
+
 def export_onnx(model_pt: Path, out: Path, *, version: str, latency_runs: int = 1000, check_runs: int = 32) -> dict:
     model_pt, out = Path(model_pt), Path(out)
     net = load_model(model_pt)
@@ -31,6 +46,7 @@ def export_onnx(model_pt: Path, out: Path, *, version: str, latency_runs: int = 
     torch.onnx.export(net, (torch.from_numpy(img), torch.from_numpy(speed), torch.from_numpy(cmd)), str(out),
                       input_names=list(INPUTS), output_names=["wp"], opset_version=OPSET, dynamo=True,
                       external_data=False, verbose=False)
+    _strip_debug_metadata(out)
     import onnxruntime as ort
 
     opts = ort.SessionOptions()
