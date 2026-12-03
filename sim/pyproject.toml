@@ -5,12 +5,17 @@ description = "자율주행 포트폴리오: MetaDrive 평가 러너와 운전�
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "anthropic==2.16.0",
+    "fastapi==0.165.0",
     "metadrive-simulator==0.4.3",
     "numpy==2.4.6",
+    "uvicorn[standard]==0.55.0",
 ]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+    "httpx==0.29.0",
+    "pytest",
+]
 
 [build-system]
 requires = ["hatchling"]

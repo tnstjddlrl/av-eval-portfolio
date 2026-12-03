@@ -1,0 +1,164 @@
+"""FastAPI 관제 서버: 상태 확인·CORS, 세션 흐름, 깨진 입력, 횟수·동시 세션 제한, Origin, 끊김 정리."""
+import asyncio
+import json
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from avp.live.fake import FakeRun
+from avp.live.handle import LocalRunHandle
+from avp.live.run import LiveScene
+from avp.live.server import LiveConfig, RateLimiter, create_app
+
+SCENES = [LiveScene("dev-low-00001", "low", 1, "가"), LiveScene("dev-mid-00002", "mid", 2, "나")]
+
+
+class Tracked(LocalRunHandle):
+    made: list = []
+
+    def __init__(self, run_obj):
+        super().__init__(run_obj)
+        Tracked.made.append(self)
+
+
+class Blocking(LocalRunHandle):
+    """step이 끝나지 않는 실행 — 세션을 열어 둔 채로 다른 연결을 시험할 때."""
+
+    async def step(self, cmds):
+        await asyncio.Event().wait()
+
+
+def fake_factory(scene, run):
+    return Tracked(FakeRun(scene, run))
+
+
+def make_client(**kw) -> TestClient:
+    cfg = dict(scenes=SCENES, factory=fake_factory, tick_s=0.002)
+    cfg.update(kw)
+    return TestClient(create_app(LiveConfig(**cfg)))
+
+
+def recv_until(ws, pred, limit=5000) -> list:
+    got = []
+    for _ in range(limit):
+        m = ws.receive_json()
+        got.append(m)
+        if pred(m):
+            return got
+    raise AssertionError("기다린 메시지가 오지 않음")
+
+
+def test_health_and_cors():
+    c = make_client()
+    r = c.get("/health", headers={"Origin": "http://localhost:5173"})
+    assert r.status_code == 200 and r.json()["ok"] is True and r.json()["schema"] == "avp.live/1"
+    assert r.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    r = c.get("/health", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in r.headers
+
+
+def test_start_streams_until_end():
+    with make_client() as c, c.websocket_connect("/live") as ws:
+        ws.send_json({"type": "start"})
+        msgs = recv_until(ws, lambda m: m["type"] == "end")
+        assert msgs[0]["type"] == "ready" and [m["type"] for m in msgs[1:3]] == ["map", "map"]
+        assert any(m["type"] == "frame" for m in msgs)
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+
+
+def test_command_roundtrip():
+    with make_client(tick_s=0.01) as c, c.websocket_connect("/live") as ws:
+        ws.send_json({"type": "start"})
+        recv_until(ws, lambda m: m["type"] == "frame")
+        ws.send_json({"type": "command", "id": "c1", "run": 0, "name": "stop"})
+        ws.send_json({"type": "ping", "id": 3})
+        msgs = recv_until(ws, lambda m: m["type"] == "event" and m.get("state") == "stopping")
+        acks = [m for m in msgs if m["type"] == "ack"]
+        assert acks and acks[0]["accepted"] and acks[0]["id"] == "c1"
+        assert {"type": "pong", "id": 3} in msgs
+
+
+def test_bad_message_keeps_session():
+    with make_client(tick_s=0.01) as c, c.websocket_connect("/live") as ws:
+        ws.send_json({"type": "start"})
+        recv_until(ws, lambda m: m["type"] == "frame")
+        ws.send_text("not json")
+        ws.send_json({"type": "command", "id": "x", "run": 0, "name": "set_speed", "value": 99})
+        msgs = recv_until(ws, lambda m: m["type"] == "ack")
+        errors = [m for m in msgs if m["type"] == "error"]
+        assert errors and errors[0]["code"] == "bad_request"
+        assert msgs[-1]["accepted"] is False and "10~60km/h" in msgs[-1]["reason"]
+        rest = recv_until(ws, lambda m: m["type"] == "end")
+        assert any(m["type"] == "frame" for m in rest)
+
+
+def test_rate_limit_and_busy():
+    with make_client(rate=(2, 60.0)) as c:
+        for _ in range(2):
+            with c.websocket_connect("/live") as ws:
+                ws.send_json({"type": "start"})
+                assert ws.receive_json()["type"] == "ready"
+        with c.websocket_connect("/live") as ws:
+            ws.send_json({"type": "start"})
+            assert ws.receive_json()["code"] == "rate_limited"
+
+    with make_client(max_sessions=1, factory=lambda s, r: Blocking(FakeRun(s, r))) as c:
+        with c.websocket_connect("/live") as first:
+            first.send_json({"type": "start"})
+            assert first.receive_json()["type"] == "ready"
+            assert c.get("/health").json()["busy"] is True
+            with c.websocket_connect("/live") as second:
+                second.send_json({"type": "start"})
+                m = second.receive_json()
+                assert m["code"] == "busy" and "1개" in m["message"]
+
+
+def test_origin_rejected():
+    with make_client() as c:
+        with pytest.raises(WebSocketDisconnect) as e:
+            with c.websocket_connect("/live", headers={"origin": "https://evil.example"}) as ws:
+                ws.receive_json()
+        assert e.value.code == 1008
+
+
+def test_first_message_timeout():
+    with make_client(first_msg_timeout_s=0.05) as c, c.websocket_connect("/live") as ws:
+        assert ws.receive_json()["code"] == "timeout"
+
+
+def test_disconnect_closes_handles():
+    Tracked.made.clear()
+    with make_client(tick_s=0.05) as c:
+        with c.websocket_connect("/live") as ws:
+            ws.send_json({"type": "start"})
+            recv_until(ws, lambda m: m["type"] == "frame")
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not all(h.closed for h in Tracked.made):
+            time.sleep(0.02)
+    assert len(Tracked.made) == 2 and all(h.closed for h in Tracked.made)
+
+
+def test_resume_unknown_scene():
+    with make_client() as c, c.websocket_connect("/live") as ws:
+        ws.send_text(json.dumps({"type": "resume", "session": {"id": "s", "scenes": ["dev-low-99999"]},
+                                 "commands": [], "last_k": [3]}))
+        assert ws.receive_json()["code"] == "bad_resume"
+
+
+def test_resume_over_websocket_continues():
+    with make_client() as c, c.websocket_connect("/live") as ws:
+        ws.send_text(json.dumps({"type": "resume", "session": {"id": "s9", "scenes": [s.scene_id for s in SCENES]},
+                                 "commands": [{"id": "a", "run": 0, "name": "stop", "k": 2}], "last_k": [5, 5]}))
+        msgs = recv_until(ws, lambda m: m["type"] == "frame")
+        assert msgs[0]["resumed_from"] == [5, 5] and msgs[-1]["k"] == 6
+
+
+def test_rate_limiter_window():
+    now = [0.0]
+    rl = RateLimiter(2, 60.0, lambda: now[0])
+    assert rl.allow("a") and rl.allow("a") and not rl.allow("a") and rl.allow("b")
+    now[0] = 60.1
+    assert rl.allow("a")

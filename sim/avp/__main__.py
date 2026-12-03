@@ -1,5 +1,5 @@
 """명령줄: python -m avp {run, summary, publish, clips, release-check, fixture, mapcheck, nrt, real-scenes, ledger,
-analyze, analysis}"""
+analyze, analysis, live}"""
 from __future__ import annotations
 
 import argparse
@@ -82,6 +82,12 @@ def main(argv: list[str] | None = None) -> int:
     ans = sub.add_parser("analysis", help="실패 분석 초안: list(목록) / accept(검토 파일 반영 — 검증: 예인 것만)")
     ans.add_argument("action", choices=["list", "accept"])
     ans.add_argument("--data", default="../data")
+
+    lv = sub.add_parser("live", help="다중 실행 관제: serve(로컬 서버) / record(녹화본) / scenes(장면 선정)")
+    lv_sub = lv.add_subparsers(dest="live_cmd", required=True)
+    lv_serve = lv_sub.add_parser("serve", help="로컬 관제 서버 (WebSocket /live, 상태 /health)")
+    lv_serve.add_argument("--host", default="127.0.0.1", help="기본은 이 컴퓨터에서만 접속")
+    lv_serve.add_argument("--port", type=int, default=8765)
 
     args = parser.parse_args(argv)
     if args.cmd == "run":
@@ -291,6 +297,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"검증 반영 {verified}개, 오류 {bad}개")
         if bad:
             return 1
+    elif args.cmd == "live":
+        if args.live_cmd == "serve":
+            import uvicorn
+
+            from avp.live.handle import ProcessRunHandle
+            from avp.live.scenes import load_preset
+            from avp.live.server import LiveConfig, create_app
+
+            try:
+                scenes = load_preset()
+            except FileNotFoundError as e:
+                print(e, file=sys.stderr)
+                return 1
+            print(f"관제 서버: ws://{args.host}:{args.port}/live · 장면 {', '.join(s.scene_id for s in scenes)}")
+            uvicorn.run(create_app(LiveConfig(scenes, ProcessRunHandle)), host=args.host, port=args.port,
+                        log_level="warning")
     elif args.cmd == "nrt":
         from avp import nrt as nrt_mod
 
