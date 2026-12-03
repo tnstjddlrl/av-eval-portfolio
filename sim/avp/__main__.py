@@ -128,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
     e2t.add_argument("--lr", type=float, default=1e-3)
     e2t.add_argument("--seed", type=int, default=0)
     e2t.add_argument("--device", default=None)
+    e2t.add_argument("--scene-frac", type=float, default=1.0, help="학습 장면 중 이 비율만(데이터 양 곡선, 장면 단위)")
     e2x = e2_sub.add_parser("export", help="ONNX 내보내기 + 일치 검사 + CPU 추론 지연 → <out>.onnx/.json")
     e2x.add_argument("model_pt")
     e2x.add_argument("--out", required=True)
@@ -418,7 +419,7 @@ def main(argv: list[str] | None = None) -> int:
                 from avp.e2e.train import train
 
                 info = train([Path(b) for b in args.bundles], Path(args.out), epochs=args.epochs, batch=args.batch,
-                             lr=args.lr, seed=args.seed, device=args.device)
+                             lr=args.lr, seed=args.seed, device=args.device, scene_frac=args.scene_frac)
                 print(f"학습 끝: 표본 {info['samples']}, 파라미터 {info['params']:,}, {info['seconds']}초 → {args.out}")
             elif args.e2e_cmd == "export":
                 from avp.e2e.export import export_onnx

@@ -42,6 +42,18 @@ def split_by_scene(scene: np.ndarray, val_frac: float, seed: int) -> tuple[np.nd
     return np.flatnonzero(~is_val), np.flatnonzero(is_val)
 
 
+def take_scene_fraction(scene: np.ndarray, idx: np.ndarray, frac: float, seed: int) -> np.ndarray:
+    """idx 중 장면 단위로 frac만큼(올림)만 남긴다 — 데이터 양 곡선용. 같은 seed면 작은 비율이 큰 비율의 부분집합."""
+    if not 0.0 < frac <= 1.0:
+        raise ValueError(f"scene_frac은 0보다 크고 1 이하여야 합니다: {frac}")
+    if frac == 1.0:
+        return idx
+    names = np.array(sorted(set(scene[idx])))
+    names = names[np.random.default_rng(seed).permutation(len(names))]
+    keep = set(names[:max(1, math.ceil(len(names) * frac))])
+    return np.sort(idx[np.array([s in keep for s in scene[idx]], dtype=bool)])
+
+
 def _batch(data: dict, idx: np.ndarray, device: str, augment: bool, gen: torch.Generator):
     img = torch.from_numpy(data["img"][idx]).to(device).permute(0, 3, 1, 2).float() / 255.0
     if augment:  # 밝기·대비·색 조금 — 좌우 반전은 안내 신호와 어긋나서 하지 않는다
@@ -85,12 +97,13 @@ def default_device() -> str:
 
 
 def train(bundles: Sequence[Path], out: Path, *, epochs: int = 20, batch: int = 128, lr: float = 1e-3, seed: int = 0,
-          val_frac: float = 0.1, device: str | None = None, log=print) -> dict:
+          val_frac: float = 0.1, device: str | None = None, scene_frac: float = 1.0, log=print) -> dict:
     device = device or default_device()
     torch.manual_seed(seed)
     np.random.seed(seed)
     data = load_bundles(bundles)
     tr, va = split_by_scene(data["scene"], val_frac, seed)
+    tr = take_scene_fraction(data["scene"], tr, scene_frac, seed)  # 검증 장면은 그대로 — 곡선의 점끼리 비교되게
     net = E2ENet().to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-4)
     steps = max(1, epochs * math.ceil(len(tr) / batch))
@@ -117,7 +130,8 @@ def train(bundles: Sequence[Path], out: Path, *, epochs: int = 20, batch: int = 
     out.mkdir(parents=True, exist_ok=True)
     torch.save({"state_dict": net.cpu().state_dict(), "arch": "E2ENet"}, out / "model.pt")
     info = {
-        "bundles": [str(Path(b)) for b in bundles], "train_data": bundle_id(*bundles), "seed": seed, "epochs": epochs,
+        "bundles": [str(Path(b)) for b in bundles], "train_data": bundle_id(*bundles), "scene_frac": scene_frac, "seed": seed,
+        "epochs": epochs,
         "batch": batch, "lr": lr, "device": device, "params": param_count(net),
         "samples": {"train": int(len(tr)), "val": int(len(va))},
         "scenes": {"train": len(set(data["scene"][tr])), "val": len(set(data["scene"][va]))},

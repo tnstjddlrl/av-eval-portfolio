@@ -73,3 +73,33 @@ def test_train_runs_and_is_reproducible_on_cpu(tmp_path):
     assert (tmp_path / "a" / "model.pt").exists() and (tmp_path / "a" / "train.json").exists()
     assert a["samples"]["train"] + a["samples"]["val"] == 96 and a["params"] == param_count(E2ENet())
     assert set(a["val"][-1]) >= {"epoch", "ade", "fde", "ade_by_cmd", "loss"}
+
+
+def test_scene_fraction_keeps_whole_scenes_nested_and_deterministic():  # 데이터 양 곡선(작업 8)
+    from avp.e2e.train import take_scene_fraction
+
+    scene = np.repeat(np.array([f"dev-mid-{i:05d}" for i in range(8)], dtype=object), 3)
+    idx = np.arange(len(scene))
+    assert np.array_equal(take_scene_fraction(scene, idx, 1.0, seed=0), idx)
+    half = take_scene_fraction(scene, idx, 0.5, seed=0)
+    quarter = take_scene_fraction(scene, idx, 0.25, seed=0)
+    assert len(set(scene[half])) == 4 and len(half) == 12  # 고른 장면은 행 전부
+    assert len(set(scene[quarter])) == 2 and set(scene[quarter]) <= set(scene[half])  # 25%는 50%의 일부
+    assert np.array_equal(half, take_scene_fraction(scene, idx, 0.5, seed=0))
+    assert np.array_equal(half, np.sort(half))
+    for bad in (0.0, -0.1, 1.5):
+        with pytest.raises(ValueError):
+            take_scene_fraction(scene, idx, bad, seed=0)
+
+
+def test_train_scene_frac_uses_fewer_train_scenes_same_val(tmp_path):
+    from avp.e2e.train import train
+
+    data = tmp_path / "bc"
+    data.mkdir()
+    for i in range(9):
+        _scene(data, f"dev-low-{i:05d}", 4, i)
+    full = train([data], tmp_path / "f", epochs=1, batch=8, seed=0, val_frac=0.33, device="cpu")
+    part = train([data], tmp_path / "p", epochs=1, batch=8, seed=0, val_frac=0.33, device="cpu", scene_frac=0.5)
+    assert full["scenes"] == {"train": 6, "val": 3} and part["scenes"] == {"train": 3, "val": 3}
+    assert part["scene_frac"] == 0.5 and full["scene_frac"] == 1.0
