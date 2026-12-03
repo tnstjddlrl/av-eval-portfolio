@@ -93,3 +93,10 @@ def test_frame_msg_uses_episode_rows():
     assert m["others"] == [agent_row(a) for a in f.others]
     assert m["plan"] == plan_rows(f.plan)
     assert m["state"] == "driving" and m["v_target_kmh"] == 50.0 and m["progress"] == 0.1
+
+
+@pytest.mark.parametrize("raw", ["[" * 3000, '{"type":"command","id":"c","run":0,"name":"set_speed","value":' + "9" * 400 + "}"])
+def test_parse_rejects_pathological_inputs(raw):  # 최종 검토: RecursionError·OverflowError도 bad_request
+    with pytest.raises(ProtocolError) as e:
+        parse_client(raw)
+    assert e.value.code == "bad_request"

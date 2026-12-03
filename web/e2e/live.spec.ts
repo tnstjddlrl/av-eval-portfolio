@@ -60,6 +60,26 @@ test('연결이 끊기면 다시 연결해 마지막 프레임부터 이어받�
   await expect(page.locator('.live-conn')).toContainText('● 정상')
 })
 
+test('실시간 화면에서 메뉴의 관제 보기를 누르면 녹화본으로 바뀐다(멈추지 않음)', async ({ page }) => {
+  await mockLiveServer(page)
+  await page.goto(`/live?server=${SERVER}`)
+  await expect(page.locator('.live-conn')).toContainText('● 정상')
+  await page.getByRole('navigation', { name: '주 메뉴' }).getByRole('link', { name: '관제 보기' }).click()
+  await expect(page).toHaveURL(/\/live$/)
+  await expect(page.locator('.live-badge')).toHaveText('녹화본')
+  await expect(page.getByRole('article').first().getByRole('button', { name: '정지' })).toBeDisabled()
+})
+
+test('거절되면 새 세션 시작으로 다시 연결한다', async ({ page }) => {
+  const st = await mockLiveServer(page, { refuseFirst: true })
+  await page.goto(`/live?server=${SERVER}`)
+  await expect(page.locator('.live-conn')).toContainText('연결 거부')
+  await page.getByRole('button', { name: '새 세션 시작' }).click()
+  await expect(page.locator('.live-conn')).toContainText('● 정상')
+  expect(st.connections).toBe(2)
+  expect((st.firstMessages[1] as { type: string }).type).toBe('start')
+})
+
 test('서버가 없으면 안내와 함께 녹화본', async ({ page }) => {
   await page.route('http://localhost:8765/health', (r) => r.abort())
   await page.goto(`/live?server=${SERVER}`)

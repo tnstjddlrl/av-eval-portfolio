@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
@@ -111,41 +112,54 @@ def create_app(config: LiveConfig) -> FastAPI:
         scenes = config.scenes[:MAX_RUNS] if kind == "start" else [presets[s] for s in payload.scenes]
         session = LiveSession(scenes, config.factory, outbox, tick_s=config.tick_s)
         tasks: list[asyncio.Task] = []
-        try:
+        log = logging.getLogger("avp.live")
+
+        # 보내기·받기를 시작·빨리 감기보다 먼저 띄운다: 이어받기가 몇 초 걸려도 pong이 나가 화면이 끊지 않고,
+        # 그 사이 클라이언트가 끊기면 받기 작업이 알아채 빨리 감기를 멈추고 프로세스를 닫는다(최종 검토 C1)
+        async def sender() -> None:
+            while (msg := await outbox.get()) is not None:
+                await ws.send_json(msg)
+            await ws.close(code=1000)
+
+        async def receiver() -> None:
+            while (data := await _receive_text(ws)) is not None:
+                try:
+                    k, p = parse_client(data)
+                    if k == "command":
+                        session.command(p)
+                    elif k == "ping":
+                        outbox.put(pong_msg(p))
+                    else:
+                        raise ProtocolError("bad_request", "이미 세션이 열려 있습니다")
+                except ProtocolError as e:
+                    outbox.put(error_msg(e.code, e.message))
+                except Exception:  # 마지막 방어: 메시지 하나 때문에 세션이 이유 없이 닫히지 않게
+                    log.exception("관제 메시지 처리 오류")
+                    outbox.put(error_msg("bad_request", "메시지를 처리하지 못했습니다"))
+
+        async def runner() -> None:
             try:
                 if kind == "start":
                     await session.start()
                 else:
                     await session.resume(payload)
             except ProtocolError as e:
-                await refuse(e.code, e.message)
+                outbox.put(error_msg(e.code, e.message))
+                outbox.close()
                 return
+            except Exception as e:  # 시뮬레이터 프로세스를 못 띄운 경우 등 — 이유를 남기고 끝낸다
+                log.exception("관제 세션 시작 오류")
+                outbox.put(error_msg("sim_error", f"시뮬레이터를 준비하지 못했습니다: {e}"))
+                outbox.close()
+                return
+            try:
+                await session.run()
+            except Exception as e:  # 시뮬레이터 오류도 화면에 이유를 남기고 끝낸다
+                log.exception("관제 세션 오류")
+                outbox.put(error_msg("sim_error", f"시뮬레이션 오류로 세션을 끝냅니다: {e}"))
+                outbox.close()
 
-            async def sender() -> None:
-                while (msg := await outbox.get()) is not None:
-                    await ws.send_json(msg)
-                await ws.close(code=1000)
-
-            async def receiver() -> None:
-                while (data := await _receive_text(ws)) is not None:
-                    try:
-                        k, p = parse_client(data)
-                        if k == "command":
-                            session.command(p)
-                        elif k == "ping":
-                            outbox.put(pong_msg(p))
-                        else:
-                            raise ProtocolError("bad_request", "이미 세션이 열려 있습니다")
-                    except ProtocolError as e:
-                        outbox.put(error_msg(e.code, e.message))
-
-            async def runner() -> None:
-                try:
-                    await session.run()
-                except Exception as e:  # 시뮬레이터 오류도 화면에 이유를 남기고 끝낸다
-                    outbox.put(error_msg("sim_error", f"시뮬레이션 오류로 세션을 끝냅니다: {e}"))
-                    outbox.close()
-
+        try:
             tasks = [asyncio.create_task(f()) for f in (sender, receiver, runner)]
             await asyncio.wait(tasks[:2], return_when=asyncio.FIRST_COMPLETED)
         except WebSocketDisconnect:
@@ -158,5 +172,9 @@ def create_app(config: LiveConfig) -> FastAPI:
                 await asyncio.gather(*tasks, return_exceptions=True)
                 await session.close()
                 open_sessions["n"] -= 1
+                try:  # 보내기 작업이 닫기 전에 끝났으면(받기 쪽 종료 등) 여기서 닫는다
+                    await ws.close(code=1000)
+                except Exception:
+                    pass
 
     return app

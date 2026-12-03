@@ -162,3 +162,70 @@ def test_rate_limiter_window():
     assert rl.allow("a") and rl.allow("a") and not rl.allow("a") and rl.allow("b")
     now[0] = 60.1
     assert rl.allow("a")
+
+
+class SlowReplay(LocalRunHandle):
+    """빨리 감기가 오래 걸리는 실행(잘게 잠들어 취소될 수 있다). 만든 것은 made에 모은다."""
+    made: list = []
+    seconds = 1.0
+
+    def __init__(self, run_obj):
+        super().__init__(run_obj)
+        SlowReplay.made.append(self)
+
+    async def replay(self, cmds, until_k):
+        for _ in range(int(self.seconds / 0.02)):
+            await asyncio.sleep(0.02)
+        return await super().replay(cmds, until_k)
+
+
+def _resume_text(last_k=(5, 5)):
+    return json.dumps({"type": "resume", "session": {"id": "s9", "scenes": [s.scene_id for s in SCENES]},
+                       "commands": [], "last_k": list(last_k)})
+
+
+def test_ping_answered_during_resume_fast_forward():  # 최종 검토 C1: 빨리 감는 동안에도 pong이 나가야 화면이 끊지 않는다
+    SlowReplay.made.clear()
+    SlowReplay.seconds = 1.0
+    with make_client(factory=lambda s, r: SlowReplay(FakeRun(s, r))) as c, c.websocket_connect("/live") as ws:
+        ws.send_text(_resume_text())
+        ws.send_json({"type": "ping", "id": 1})
+        assert ws.receive_json() == {"type": "pong", "id": 1}
+        msgs = recv_until(ws, lambda m: m["type"] == "ready")
+        assert msgs[-1]["resumed_from"] == [5, 5]
+
+
+def test_disconnect_during_fast_forward_closes_handles_promptly():  # 최종 검토 C1: 끊기면 빨리 감기를 멈추고 바로 닫는다
+    SlowReplay.made.clear()
+    SlowReplay.seconds = 5.0
+    with make_client(factory=lambda s, r: SlowReplay(FakeRun(s, r))) as c, c.websocket_connect("/live") as ws:
+        ws.send_text(_resume_text())
+        time.sleep(0.3)
+        ws.close()
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline and not (SlowReplay.made and all(h.closed for h in SlowReplay.made)):
+            time.sleep(0.02)
+        closed = bool(SlowReplay.made) and all(h.closed for h in SlowReplay.made)
+    assert closed
+
+
+@pytest.mark.parametrize("raw", ["[" * 3000, '{"type":"command","id":"c","run":0,"name":"set_speed","value":' + "9" * 400 + "}"])
+def test_pathological_message_keeps_session(raw):  # 최종 검토: 깊은 중첩·거대한 정수도 그 메시지만 거절
+    with make_client(tick_s=0.01) as c, c.websocket_connect("/live") as ws:
+        ws.send_json({"type": "start"})
+        recv_until(ws, lambda m: m["type"] == "frame")
+        ws.send_text(raw)
+        msgs = recv_until(ws, lambda m: m["type"] == "error")
+        assert msgs[-1]["code"] == "bad_request"
+        rest = recv_until(ws, lambda m: m["type"] == "end")
+        assert any(m["type"] == "frame" for m in rest)
+
+
+def test_start_failure_is_reported_not_hung():  # 최종 검토 후속: 실행을 못 띄우면 이유를 보내고 닫는다
+    def broken(scene, run):
+        raise RuntimeError("프로세스를 만들 수 없음")
+
+    with make_client(factory=broken) as c, c.websocket_connect("/live") as ws:
+        ws.send_json({"type": "start"})
+        m = ws.receive_json()
+        assert m["code"] == "sim_error" and "준비하지 못했습니다" in m["message"]

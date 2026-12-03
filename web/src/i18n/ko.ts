@@ -66,6 +66,7 @@ export const ko = {
   'live.recordingNoCmd': '녹화본에서는 명령을 보낼 수 없습니다',
   'live.recordingNote': '서버가 보낸 메시지를 그대로 담은 녹화본입니다. 명령(범위 밖 목표 속도 → 거절, 목표 속도 30km/h, 정지 → 다시 정지(거절) → 재개)도 녹화할 때 정해 둔 것입니다.',
   'live.reconnectNow': '다시 연결',
+  'live.newSession': '새 세션 시작',
   'live.watchRecording': '녹화본 보기',
   'live.stop': '정지',
   'live.resume': '재개',

@@ -5,6 +5,8 @@ import { initialLiveState, liveReducer, type LiveAction, type LiveState } from '
 
 class FakeWS {
   static all: FakeWS[] = []
+  /** 실제 브라우저처럼 close() 뒤 onclose가 바로 오지 않는 소켓 (닫기 응답을 기다림) */
+  static silentClose = false
   readyState = 0
   sent: unknown[] = []
   closeCalls = 0
@@ -23,6 +25,10 @@ class FakeWS {
   close() {
     this.closeCalls++
     if (this.readyState === 3) return
+    if (FakeWS.silentClose) {
+      this.readyState = 2
+      return
+    }
     this.readyState = 3
     this.onclose?.({ code: 1000 })
   }
@@ -64,6 +70,7 @@ const make = () =>
 beforeEach(() => {
   vi.useFakeTimers()
   FakeWS.all = []
+  FakeWS.silentClose = false
   state = initialLiveState('live')
   actions = []
 })
@@ -195,4 +202,48 @@ test('probeHealth: 로컬 서버 /health 확인', async () => {
   expect(await probeHealth('ws://localhost:8765/live', 1000, down as unknown as typeof fetch)).toBe(false)
   const hang = vi.fn((_u: string, init?: RequestInit) => new Promise<Response>((_, rej) => init?.signal?.addEventListener('abort', () => rej(new Error('abort')))))
   expect(await probeHealth('ws://localhost:8765/live', 30, hang as unknown as typeof fetch)).toBe(false)
+})
+
+test('ping 감시는 onclose를 기다리지 않고 바로 재연결 절차로 (최종 검토)', () => {
+  FakeWS.silentClose = true
+  make().connect()
+  last().open()
+  last().recv(ready)
+  vi.advanceTimersByTime(6000)
+  expect(last().closeCalls).toBe(1)
+  expect(state.conn.status).toBe('reconnecting')
+  vi.advanceTimersByTime(500)
+  expect(FakeWS.all).toHaveLength(2)
+})
+
+test('bad_resume로 거절된 뒤 새 세션 시작은 start를 보낸다 (최종 검토 I2)', () => {
+  const c = make()
+  c.connect()
+  last().open()
+  last().recv(ready)
+  last().recv(frame(0))
+  last().drop()
+  vi.advanceTimersByTime(500)
+  last().open()
+  expect((last().sent[0] as { type: string }).type).toBe('resume')
+  last().recv({ type: 'error', code: 'bad_resume', message: '거절' })
+  last().drop()
+  expect(state.conn.status).toBe('refused')
+  c.restart()
+  last().open()
+  expect(last().sent[0]).toEqual({ type: 'start' })
+})
+
+test('offline 뒤 다시 연결은 실패 횟수를 0부터 센다 (최종 검토 I2)', () => {
+  const c = make()
+  c.connect()
+  for (const d of [500, 1000, 2000, 4000]) {
+    last().drop()
+    vi.advanceTimersByTime(d)
+  }
+  last().drop()
+  expect(state.conn.status).toBe('offline')
+  c.connect()
+  last().drop()
+  expect(state.conn.status).toBe('reconnecting')
 })

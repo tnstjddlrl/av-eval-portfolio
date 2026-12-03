@@ -131,3 +131,10 @@ test('displayTime은 받은 시각부터 흐르되 [prevT, lastT]로 자른다',
   expect(displayTime(5, 4.9, 1000, 1000)).toBeCloseTo(4.9)
   expect(displayTime(5, 4.9, 1000, 900)).toBeCloseTo(4.9)
 })
+
+test('ack는 받고 그 프레임은 아직 못 받았으면 last_k를 그 k까지 올린다 (최종 검토 I1)', () => {
+  let s = feed(live(), [frame(0, 0), frame(0, 1), frame(1, 0)])
+  s = liveReducer(s, { type: 'sent', cmd: stop('c1'), at: 1 })
+  s = feed(s, [{ type: 'ack', id: 'c1', run: 0, accepted: true, k: 2 }])
+  expect(resumeMessage(s).last_k).toEqual([2, 0])
+})

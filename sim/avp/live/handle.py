@@ -99,12 +99,11 @@ class ProcessRunHandle:
     async def _call(self, op: str, args=None):
         if self.closed:
             raise RuntimeError("닫힌 실행입니다")
+        # 답을 받기 전에 취소되면 _busy는 참으로 남는다 — 자식은 아직 그 요청을 처리 중이므로 close()가 기다리지 않고 끝낸다
         self._busy = True
-        try:
-            self._conn.send((op, args))
-            reply = await asyncio.to_thread(self._conn.recv)
-        finally:
-            self._busy = False
+        self._conn.send((op, args))
+        reply = await asyncio.to_thread(self._conn.recv)
+        self._busy = False
         if reply[0] == "error":
             raise ProtocolError(reply[1], reply[2])
         return reply[1]
@@ -122,10 +121,9 @@ class ProcessRunHandle:
 
     async def close(self) -> None:
         """자식을 끝낸다. 빨리 감기처럼 바쁜 중이면 기다리지 않고 바로 끝낸다(고아 프로세스 방지)."""
-        if self.closed:
-            return
-        self.closed = True
-        if not self._busy and self.process.is_alive():
+        first = not self.closed
+        self.closed = True  # 두 번째 호출(앞 호출이 취소된 경우 등)도 아래에서 살아 있으면 끝낸다
+        if first and not self._busy and self.process.is_alive():
             try:
                 self._conn.send(("close", None))
                 await asyncio.to_thread(self.process.join, 1.0)
@@ -137,4 +135,5 @@ class ProcessRunHandle:
         if self.process.is_alive():
             self.process.kill()
             await asyncio.to_thread(self.process.join, 1.0)
-        self._conn.close()
+        if not self._conn.closed:
+            self._conn.close()

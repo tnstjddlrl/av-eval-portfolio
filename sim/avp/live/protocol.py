@@ -86,7 +86,10 @@ def _is_int(v) -> bool:
 
 
 def _is_number(v) -> bool:
-    return type(v) in (int, float) and math.isfinite(v)
+    try:
+        return type(v) in (int, float) and math.isfinite(v)
+    except OverflowError:  # float로 바꿀 수 없을 만큼 큰 정수
+        return False
 
 
 def _command(d: dict, with_k: bool) -> Command:
@@ -123,6 +126,8 @@ def parse_client(raw: str | bytes) -> tuple[str, object]:
         raise
     except (ValueError, UnicodeDecodeError):
         raise _bad("JSON 메시지가 아닙니다") from None
+    except RecursionError:  # 깊게 중첩된 배열·객체
+        raise _bad("메시지가 너무 깊게 중첩되어 있습니다") from None
     if not isinstance(d, dict):
         raise _bad("메시지는 JSON 객체여야 합니다")
     kind = d.get("type")

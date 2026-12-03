@@ -43,17 +43,32 @@ export class LiveConnection {
     this.deps = { WebSocket: globalThis.WebSocket, now: () => Date.now(), ...deps }
   }
 
+  /** 연결(또는 끊긴 세션 이어받기). 사람이 누른 재시도이므로 실패 수는 0부터 센다. */
   connect(): void {
     this.stopped = false
+    this.fails = 0
     this.clearTimers()
+    this.detach()
     this.open()
+  }
+
+  /** 이어받지 않고 새 세션을 시작한다 — 거절(bad_resume 등)·세션 끝 뒤에 쓴다 */
+  restart(): void {
+    this.hadReady = false
+    this.connect()
   }
 
   close(): void {
     this.stopped = true
     this.clearTimers()
-    this.ws?.close()
+    this.detach()
+  }
+
+  /** 지금 소켓을 떼어 내고 닫는다 — 이후 그 소켓의 이벤트는 무시된다(ws !== this.ws) */
+  private detach(): void {
+    const ws = this.ws
     this.ws = null
+    if (ws && ws.readyState <= OPEN) ws.close()
   }
 
   /** 명령을 보낸다. 연결이 살아 있지 않으면 보내지 않고 '보내지 않음'으로 남긴다. 명령 id를 돌려준다. */
@@ -124,7 +139,9 @@ export class LiveConnection {
     if (ws !== this.ws || ws.readyState !== OPEN) return
     const now = this.deps.now()
     if (now - this.lastRecv >= PONG_TIMEOUT_MS) {
-      ws.close() // 조용히 죽은 연결 — 닫고 재연결 절차로
+      // 조용히 죽은 연결: 브라우저의 onclose는 닫기 응답을 기다리느라 한참 늦을 수 있어 기다리지 않는다
+      this.detach()
+      this.onClosed()
       return
     }
     const id = ++this.pingSeq

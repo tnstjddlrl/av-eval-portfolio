@@ -128,7 +128,6 @@ class LiveSession:
         self.outbox.close(end_msg({"ticks": n, "late_p95_ms": _p95(self._late_ms), "dropped": self.outbox.dropped}))
 
     async def close(self) -> None:
-        if self._closed:
-            return
+        """여러 번 불러도 된다. 앞 호출이 취소돼 끝나지 못했어도 다시 부르면 마저 닫는다(핸들 close가 멱등)."""
         self._closed = True
         await asyncio.gather(*(h.close() for h in self.handles), return_exceptions=True)

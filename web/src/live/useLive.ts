@@ -82,7 +82,17 @@ export function useLive(search: string): UseLive {
   const send = useCallback((c: Omit<CommandMsg, 'type' | 'id'>) => connRef.current?.send(c) ?? '', [])
   const select = useCallback((run: number) => dispatch({ type: 'select', run }), [])
   const replay = useCallback(() => playerRef.current?.restart(), [])
-  const reconnect = useCallback(() => connRef.current?.connect(), [])
+  // 끊겨서 멈춘 경우(offline)는 같은 세션을 이어받고, 거절·세션 끝 뒤에는 새 세션을 시작한다(최종 검토 I2)
+  const reconnect = useCallback(() => {
+    const c = connRef.current
+    if (!c) return
+    if (stateRef.current.conn.status === 'refused' || stateRef.current.conn.status === 'ended') {
+      dispatch({ type: 'reset', mode: 'live' })
+      c.restart()
+    } else {
+      c.connect()
+    }
+  }, [])
   const watchRecording = useCallback(() => setMode('recording'), [])
   const nowMs = useCallback(() => (mode === 'live' ? Date.now() : (playerRef.current?.elapsed() ?? 0)), [mode])
 

@@ -144,8 +144,13 @@ function Body({ live, state }: { live: UseLive; state: LiveState }) {
   )
 }
 
+/** 주소의 ?server=가 바뀌면(메뉴에서 같은 화면을 다시 누름 등) 연결·재생 상태를 처음부터 다시 만든다 */
 export default function Live() {
   const { search } = useLocation()
+  return <LiveScreen key={search} search={search} />
+}
+
+function LiveScreen({ search }: { search: string }) {
   const live = useLive(search)
   const { state, mode, notice, recording } = live
   const ended = state.conn.status === 'ended'
@@ -163,10 +168,10 @@ export default function Live() {
           <p className="live-nocmd">{t('live.recordingNoCmd')}</p>
         </div>
       )}
-      {mode === 'live' && (state.conn.status === 'offline' || state.conn.status === 'refused') && (
+      {mode === 'live' && ['offline', 'refused', 'ended'].includes(state.conn.status) && (
         <p className="live-actions">
           <button type="button" onClick={live.reconnect}>
-            {t('live.reconnectNow')}
+            {t(state.conn.status === 'offline' ? 'live.reconnectNow' : 'live.newSession')}
           </button>
           <button type="button" onClick={live.watchRecording}>
             {t('live.watchRecording')}

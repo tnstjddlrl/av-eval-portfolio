@@ -273,7 +273,8 @@ export function resumeMessage(s: LiveState): ResumeMsg {
     type: 'resume',
     session: s.session ?? { id: '', scenes: [] },
     commands,
-    last_k: s.runs.map((r) => Math.max(0, r.lastK)),
+    // ack k는 frame k보다 먼저 온다 — ack만 받고 끊겼으면 그 k까지는 서버가 계산만 하게(화면엔 '건너뛴 프레임'으로 남음, 최종 검토 I1)
+    last_k: s.runs.map((r) => Math.max(0, r.lastK, ...commands.filter((c) => c.run === r.run).map((c) => c.k))),
   }
 }
 

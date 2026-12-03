@@ -37,7 +37,7 @@ function ready(resumedFrom: number[] | null): Msg {
   }
 }
 
-export async function mockLiveServer(page: Page, opts: { dropAfterFrames?: number } = {}): Promise<MockState> {
+export async function mockLiveServer(page: Page, opts: { dropAfterFrames?: number; refuseFirst?: boolean } = {}): Promise<MockState> {
   const st: MockState = { connections: 0, firstMessages: [], lastK: [-1, -1], dropped: false }
   await page.route(`http://localhost:8765/health`, (r) =>
     r.fulfill({ json: { ok: true, schema: 'avp.live/1', busy: false, driver: 'v2' }, headers: { 'access-control-allow-origin': '*' } }),
@@ -56,6 +56,11 @@ export async function mockLiveServer(page: Page, opts: { dropAfterFrames?: numbe
       if (!started && (m.type === 'start' || m.type === 'resume')) {
         started = true
         st.firstMessages.push(m)
+        if (conn === 1 && opts.refuseFirst) {
+          send({ type: 'error', code: 'busy', message: '동시에 돌릴 수 있는 관제 세션(2개)이 모두 쓰이는 중입니다' })
+          ws.close()
+          return
+        }
         const from = m.type === 'resume' ? (m.last_k as number[]) : null
         if (from) from.forEach((v, i) => (k[i] = v + 1))
         send(ready(from))
