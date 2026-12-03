@@ -8,11 +8,9 @@ import {
   parseServerMsg,
   type CommandMsg,
 } from './protocol'
-import { resumeMessage, type LiveAction, type LiveState } from './state'
+import { REFUSED_CODES, resumeMessage, type LiveAction, type LiveState } from './state'
 
 const OPEN = 1
-/** 같은 요청을 다시 보내도 같은 답이 오는 거절 — 자동으로 다시 연결하지 않는다 */
-const REFUSED = new Set(['busy', 'rate_limited', 'bad_resume', 'timeout'])
 
 interface Deps {
   WebSocket: typeof WebSocket
@@ -125,7 +123,7 @@ export class LiveConnection {
         this.readyOnThisSocket = true
         this.fails = 0
       }
-      if (msg.type === 'end' || (msg.type === 'error' && REFUSED.has(msg.code))) this.stopped = true
+      if (msg.type === 'end' || (msg.type === 'error' && REFUSED_CODES.has(msg.code))) this.stopped = true
       this.dispatch({ type: 'server', msg, at: now })
     }
     ws.onclose = () => {

@@ -138,3 +138,13 @@ test('ack는 받고 그 프레임은 아직 못 받았으면 last_k를 그 k까�
   s = feed(s, [{ type: 'ack', id: 'c1', run: 0, accepted: true, k: 2 }])
   expect(resumeMessage(s).last_k).toEqual([2, 0])
 })
+
+test('프레임을 하나도 못 받았으면 last_k는 -1 (사소 3: 프레임 0을 건너뛰지 않게)', () => {
+  const s = liveReducer(live(), { type: 'conn', status: 'reconnecting', at: 1 })
+  expect(resumeMessage(s).last_k).toEqual([-1, -1])
+})
+
+test('시뮬레이터 오류는 거부 상태 — 같은 오류로 다시 연결하지 않는다 (사소 2)', () => {
+  const s = feed(live(), [{ type: 'error', code: 'sim_error', message: '시뮬레이션 오류로 세션을 끝냅니다' }])
+  expect(s.conn).toMatchObject({ status: 'refused', message: '시뮬레이션 오류로 세션을 끝냅니다' })
+})

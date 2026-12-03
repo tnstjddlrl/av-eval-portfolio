@@ -92,6 +92,10 @@ class RunCore:
         if self.ended:
             res["acks"] = [ack_reject(c, ENDED) for c in cmds]
             return res
+        # 정지 중 → 정지함은 이 프레임을 그리기 전에 바꾼다: 이벤트와 프레임 k가 같은 상태라 카드가 깜빡이지 않는다
+        if self.state == "stopping" and self._speed() < STOPPED_SPEED:
+            self.state = "stopped"
+            res["events"].append(event_msg(self.run, k, "state", state="stopped"))
         for c in cmds:
             reason = self.check(c)
             if reason:
@@ -106,9 +110,6 @@ class RunCore:
             action = self._brake(action)
         res["frames"].append(self._msg(k, self._frame(k, plan)))
         outcome = self._env_step(action)
-        if self.state == "stopping" and self._speed() < STOPPED_SPEED:
-            self.state = "stopped"
-            res["events"].append(event_msg(self.run, k + 1, "state", state="stopped"))
         self._check_risk(k + 1, res)
         if outcome is None and k + 1 >= RUN_LIMIT_FRAMES:
             outcome = "time_limit"

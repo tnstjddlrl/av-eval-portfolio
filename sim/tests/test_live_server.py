@@ -229,3 +229,31 @@ def test_start_failure_is_reported_not_hung():  # 최종 검토 후속: 실행�
         ws.send_json({"type": "start"})
         m = ws.receive_json()
         assert m["code"] == "sim_error" and "준비하지 못했습니다" in m["message"]
+
+
+def test_busy_refusal_does_not_use_rate_limit():  # 사소 6
+    with make_client(max_sessions=1, rate=(2, 60.0), factory=lambda s, r: Blocking(FakeRun(s, r))) as c:
+        with c.websocket_connect("/live") as first:
+            first.send_json({"type": "start"})
+            assert first.receive_json()["type"] == "ready"
+            with c.websocket_connect("/live") as second:
+                second.send_json({"type": "start"})
+                assert second.receive_json()["code"] == "busy"
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and c.get("/health").json()["busy"]:
+            time.sleep(0.02)
+        with c.websocket_connect("/live") as third:
+            third.send_json({"type": "start"})
+            assert third.receive_json()["type"] == "ready"
+
+
+def test_serve_limits_websocket_message_size(monkeypatch):  # 사소 1: 서버가 거대한 메시지를 메모리에 다 받기 전에 끊는다
+    import uvicorn
+
+    from avp.live import server as srv
+
+    seen = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(kw))
+    srv.serve(SCENES, "127.0.0.1", 8765, factory=fake_factory)
+    assert seen["ws_max_size"] == srv.WS_MAX_BYTES and srv.WS_MAX_BYTES <= 1 << 20
+    assert seen["host"] == "127.0.0.1" and seen["port"] == 8765

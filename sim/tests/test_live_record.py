@@ -42,3 +42,14 @@ def test_record_session_fake_is_deterministic_and_complete():
     # 명령 응답은 그 명령을 보낸 틱에 기록된다(화면에서 '보냄' 바로 뒤에 '수락/거절')
     first_ack = next(e for e in entries if e["msg"]["type"] == "ack")
     assert first_ack["at_ms"] == 5000
+
+
+def test_cli_record_fake_needs_no_metadrive(tmp_path):  # 사소 8: 계획의 live record --fake
+    from avp.__main__ import main
+    from avp.frames import read_gz_json
+
+    out = tmp_path / "rec.json.gz"
+    assert main(["live", "record", "--fake", "--out", str(out)]) == 0
+    rec = read_gz_json(out)
+    assert rec["driver"]["name"] == "fake" and rec["code_commit"] == "fixture"
+    assert any(e["dir"] == "out" for e in rec["entries"])

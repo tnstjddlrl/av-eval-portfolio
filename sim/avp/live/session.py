@@ -43,7 +43,9 @@ class LiveSession:
         self._closed = False
 
     async def _open(self) -> list[dict]:
-        self.handles = [self.factory(s, i) for i, s in enumerate(self.scenes)]
+        self.handles = []
+        for i, s in enumerate(self.scenes):  # 하나씩 넣어 두어 중간에 실패해도 이미 띄운 것은 close()가 닫는다
+            self.handles.append(self.factory(s, i))
         return list(await asyncio.gather(*(h.start() for h in self.handles)))
 
     def _announce(self, maps: list[dict], resumed_from) -> None:

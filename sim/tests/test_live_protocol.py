@@ -100,3 +100,19 @@ def test_parse_rejects_pathological_inputs(raw):  # 최종 검토: RecursionErro
     with pytest.raises(ProtocolError) as e:
         parse_client(raw)
     assert e.value.code == "bad_request"
+
+
+def test_size_limit_counts_utf8_bytes():  # 사소 1: 한글 3만 자(약 90KB)는 글자 수로는 한도 안이지만 바이트로는 넘는다
+    raw = '{"type":"command","id":"c","run":0,"name":"stop","x":"' + "가" * 30000 + '"}'
+    assert len(raw) < 65536 < len(raw.encode("utf-8"))
+    with pytest.raises(ProtocolError) as e:
+        parse_client(raw)
+    assert "너무 깁니다" in e.value.message
+
+
+def test_resume_allows_no_frame_received():  # 사소 3: 프레임을 하나도 못 받았으면 last_k = -1 (프레임 0부터 이어받음)
+    validate_resume(_resume(commands=(), last_k=(-1, -1)), PRESET)
+    with pytest.raises(ProtocolError):
+        validate_resume(_resume(commands=(), last_k=(-2, 0)), PRESET)
+    with pytest.raises(ProtocolError):
+        validate_resume(_resume(commands=(Command("c1", 0, "stop", k=0),), last_k=(-1, 0)), PRESET)

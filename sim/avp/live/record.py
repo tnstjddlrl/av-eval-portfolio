@@ -91,3 +91,16 @@ async def record_session(scenes: Sequence[LiveScene], factory, script=SCRIPT,
         "driver": {"name": h0.driver_name, "version": h0.driver_version},
         "entries": box.entries,
     }
+
+
+def fake_recording() -> dict:
+    """MetaDrive 없이 만드는 녹화본: 장난감 실행(FakeRun) 2개 + FIXTURE_SCRIPT. 웹 시험 픽스처와 같다."""
+    import asyncio
+
+    from avp.live.fake import FakeRun
+    from avp.live.handle import LocalRunHandle
+
+    scenes = [LiveScene("fixture-dev-low-00000", "low", 0, "픽스처 · 장난감 실행 1"),
+              LiveScene("fixture-dev-mid-00001", "mid", 1, "픽스처 · 장난감 실행 2")]
+    return asyncio.run(record_session(scenes, lambda s, r: LocalRunHandle(FakeRun(s, r)), FIXTURE_SCRIPT,
+                                      code_commit="fixture"))

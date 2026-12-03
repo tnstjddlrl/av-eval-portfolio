@@ -118,8 +118,9 @@ def _command(d: dict, with_k: bool) -> Command:
 
 def parse_client(raw: str | bytes) -> tuple[str, object]:
     """클라이언트 메시지의 구조·타입 검사. 값의 범위는 check_command / validate_resume가 본다."""
-    if len(raw) > MAX_MSG_BYTES:
-        raise _bad("메시지가 너무 깁니다")
+    size = len(raw) if isinstance(raw, bytes) else len(raw.encode("utf-8", "surrogatepass"))
+    if size > MAX_MSG_BYTES:
+        raise _bad(f"메시지가 너무 깁니다({MAX_MSG_BYTES // 1024}KB까지)")
     try:
         d = json.loads(raw, parse_constant=_reject_constant)
     except ProtocolError:
@@ -182,8 +183,8 @@ def validate_resume(req: ResumeRequest, preset_ids: Sequence[str]) -> None:
         raise bad("이 서버의 관제 장면 목록에 없는 장면입니다")
     if len(req.last_k) != n:
         raise bad("last_k 수가 장면 수와 다릅니다")
-    if any(not 0 <= k <= RUN_LIMIT_FRAMES for k in req.last_k):
-        raise bad(f"last_k는 0~{RUN_LIMIT_FRAMES} 사이여야 합니다")
+    if any(not -1 <= k <= RUN_LIMIT_FRAMES for k in req.last_k):  # -1 = 아직 프레임을 하나도 받지 못함
+        raise bad(f"last_k는 -1~{RUN_LIMIT_FRAMES} 사이여야 합니다")
     if len(req.commands) > MAX_COMMANDS:
         raise bad(f"명령 기록은 {MAX_COMMANDS}개까지입니다")
     if len({c.id for c in req.commands}) != len(req.commands):

@@ -15,6 +15,9 @@ import {
   type ServerMsg,
 } from './protocol'
 
+/** 같은 요청을 다시 보내도 같은 답이 오는 거절 — 자동으로 다시 연결하지 않고 '새 세션 시작'을 기다린다 */
+export const REFUSED_CODES = new Set(['busy', 'rate_limited', 'bad_resume', 'timeout', 'sim_error'])
+
 export type ConnStatus = 'idle' | 'connecting' | 'live' | 'resuming' | 'reconnecting' | 'offline' | 'refused' | 'ended'
 
 export interface RunView {
@@ -218,7 +221,7 @@ function onServer(s: LiveState, msg: ServerMsg, at: number): LiveState {
     case 'pong':
       return s
     case 'error':
-      if (['busy', 'rate_limited', 'bad_resume', 'timeout'].includes(msg.code)) {
+      if (REFUSED_CODES.has(msg.code)) {
         return pushEvent({ ...s, conn: { ...s.conn, status: 'refused', message: msg.message } }, at, null, 'error', fill('live.ev.error', { message: msg.message }))
       }
       return pushEvent(s, at, null, 'error', fill('live.ev.error', { message: msg.message }))
@@ -274,7 +277,8 @@ export function resumeMessage(s: LiveState): ResumeMsg {
     session: s.session ?? { id: '', scenes: [] },
     commands,
     // ack k는 frame k보다 먼저 온다 — ack만 받고 끊겼으면 그 k까지는 서버가 계산만 하게(화면엔 '건너뛴 프레임'으로 남음, 최종 검토 I1)
-    last_k: s.runs.map((r) => Math.max(0, r.lastK, ...commands.filter((c) => c.run === r.run).map((c) => c.k))),
+    // 프레임을 하나도 못 받았으면 -1(서버가 프레임 0부터 보냄)
+    last_k: s.runs.map((r) => Math.max(r.lastK, ...commands.filter((c) => c.run === r.run).map((c) => c.k))),
   }
 }
 

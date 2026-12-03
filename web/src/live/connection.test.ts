@@ -247,3 +247,13 @@ test('offline 뒤 다시 연결은 실패 횟수를 0부터 센다 (최종 검�
   last().drop()
   expect(state.conn.status).toBe('reconnecting')
 })
+
+test('sim_error면 다시 연결하지 않는다 (사소 2)', () => {
+  make().connect()
+  last().open()
+  last().recv(ready)
+  last().recv({ type: 'error', code: 'sim_error', message: '시뮬레이션 오류' })
+  last().drop()
+  vi.advanceTimersByTime(60000)
+  expect(FakeWS.all).toHaveLength(1)
+})

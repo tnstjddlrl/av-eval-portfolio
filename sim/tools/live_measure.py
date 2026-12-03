@@ -13,9 +13,29 @@ from avp.live.scenes import load_preset
 from avp.live.session import LiveSession
 
 
+def step_times() -> None:
+    """실행 하나의 한 프레임(운전자 계산 + 프레임 추출 + 시뮬레이터 한 스텝) 시간, 장면마다 처음 300프레임."""
+    from avp.live.run import LiveRun
+
+    for sc in load_preset():
+        r = LiveRun(sc, 0)
+        r.start()
+        ms = []
+        for _ in range(300):
+            t0 = time.perf_counter()
+            res = r.step([])
+            ms.append((time.perf_counter() - t0) * 1000)
+            if res["ended"]:
+                break
+        r.close()
+        ms.sort()
+        print(f"한 프레임 {sc.scene_id}: 평균 {sum(ms) / len(ms):.1f}ms · p95 {ms[int(0.95 * len(ms))]:.1f}ms ({len(ms)}프레임)")
+
+
 async def main():
     scenes = load_preset()
     print(f"환경: {platform.machine()} · macOS {platform.mac_ver()[0]} · Python {platform.python_version()}")
+    step_times()
     for trial in range(3):
         box = Outbox()
         s = LiveSession(scenes, ProcessRunHandle, box, tick_s=0)

@@ -92,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     lv_scenes.add_argument("--data", default="../data")
     lv_rec = lv_sub.add_parser("record", help="관제 세션 녹화본 만들기 (정해진 명령 포함, 시계 없이 끝까지)")
     lv_rec.add_argument("--out", default="../data/live/recording.json.gz")
+    lv_rec.add_argument("--fake", action="store_true", help="MetaDrive 없이 장난감 실행 2개로(웹 시험·형식 확인용)")
 
     args = parser.parse_args(argv)
     if args.cmd == "run":
@@ -303,11 +304,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
     elif args.cmd == "live":
         if args.live_cmd == "serve":
-            import uvicorn
-
-            from avp.live.handle import ProcessRunHandle
             from avp.live.scenes import load_preset
-            from avp.live.server import LiveConfig, create_app
+            from avp.live.server import serve
 
             try:
                 scenes = load_preset()
@@ -315,8 +313,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(e, file=sys.stderr)
                 return 1
             print(f"관제 서버: ws://{args.host}:{args.port}/live · 장면 {', '.join(s.scene_id for s in scenes)}")
-            uvicorn.run(create_app(LiveConfig(scenes, ProcessRunHandle)), host=args.host, port=args.port,
-                        log_level="warning")
+            serve(scenes, args.host, args.port)
         elif args.live_cmd == "scenes":
             from avp.live.scenes import PRESET_PATH, scene_rows, select_live_scenes, write_preset
 
@@ -331,11 +328,11 @@ def main(argv: list[str] | None = None) -> int:
 
             from avp.frames import write_gz_json
             from avp.live.handle import ProcessRunHandle
-            from avp.live.record import record_session
+            from avp.live.record import fake_recording, record_session
             from avp.live.scenes import load_preset
 
             t0 = time.perf_counter()
-            rec = asyncio.run(record_session(load_preset(), ProcessRunHandle))
+            rec = fake_recording() if args.fake else asyncio.run(record_session(load_preset(), ProcessRunHandle))
             n = write_gz_json(rec, Path(args.out))
             end = rec["entries"][-1]["msg"]
             frames = sum(1 for e in rec["entries"] if e["msg"]["type"] == "frame")

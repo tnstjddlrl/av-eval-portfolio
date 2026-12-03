@@ -17,8 +17,8 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from avp.live.outbox import Outbox
-from avp.live.protocol import (ALLOWED_ORIGINS, FIRST_MSG_TIMEOUT_S, LIVE_SCHEMA, MAX_RUNS, MAX_SESSIONS, RATE_LIMIT,
-                               TICK_S, ProtocolError, error_msg, parse_client, pong_msg, validate_resume)
+from avp.live.protocol import (ALLOWED_ORIGINS, FIRST_MSG_TIMEOUT_S, LIVE_SCHEMA, MAX_MSG_BYTES, MAX_RUNS, MAX_SESSIONS,
+                               RATE_LIMIT, TICK_S, ProtocolError, error_msg, parse_client, pong_msg, validate_resume)
 from avp.live.run import LiveScene
 from avp.live.session import LiveSession
 
@@ -100,11 +100,11 @@ def create_app(config: LiveConfig) -> FastAPI:
         except ProtocolError as e:
             await refuse(e.code, e.message)
             return
+        if open_sessions["n"] >= config.max_sessions:  # 자리가 없어 거절한 것은 횟수에 넣지 않는다
+            await refuse("busy", f"동시에 돌릴 수 있는 관제 세션({config.max_sessions}개)이 모두 쓰이는 중입니다")
+            return
         if not limiter.allow(ws.client.host if ws.client else "?"):
             await refuse("rate_limited", f"같은 주소에서 {config.rate[1]:g}초에 {config.rate[0]}번까지 시작할 수 있습니다")
-            return
-        if open_sessions["n"] >= config.max_sessions:
-            await refuse("busy", f"동시에 돌릴 수 있는 관제 세션({config.max_sessions}개)이 모두 쓰이는 중입니다")
             return
 
         open_sessions["n"] += 1
@@ -178,3 +178,20 @@ def create_app(config: LiveConfig) -> FastAPI:
                     pass
 
     return app
+
+
+# WebSocket 한 메시지의 최대 크기(바이트). 이보다 크면 uvicorn이 메모리에 다 받기 전에 연결을 끊는다(1009).
+# 64KB~1MB 사이는 받아서 "메시지가 너무 깁니다"로 그 메시지만 거절한다.
+WS_MAX_BYTES = 16 * MAX_MSG_BYTES
+
+
+def serve(scenes: list[LiveScene], host: str, port: int, factory: Callable | None = None) -> None:
+    """로컬 관제 서버를 띄운다(python -m avp live serve)."""
+    import uvicorn
+
+    if factory is None:
+        from avp.live.handle import ProcessRunHandle
+
+        factory = ProcessRunHandle
+    uvicorn.run(create_app(LiveConfig(scenes, factory)), host=host, port=port, log_level="warning",
+                ws_max_size=WS_MAX_BYTES)

@@ -151,15 +151,6 @@ def _fixture_analysis(data: Path) -> None:
 
 def _fixture_live(data: Path) -> None:
     """관제 보기 녹화본 픽스처: 장난감 실행(FakeRun) 2개 — MetaDrive 결과가 아니다."""
-    import asyncio
+    from avp.live.record import fake_recording
 
-    from avp.live.fake import FakeRun
-    from avp.live.handle import LocalRunHandle
-    from avp.live.record import FIXTURE_SCRIPT, record_session
-    from avp.live.run import LiveScene
-
-    scenes = [LiveScene("fixture-dev-low-00000", "low", 0, "픽스처 · 장난감 실행 1"),
-              LiveScene("fixture-dev-mid-00001", "mid", 1, "픽스처 · 장난감 실행 2")]
-    rec = asyncio.run(record_session(scenes, lambda s, r: LocalRunHandle(FakeRun(s, r)), FIXTURE_SCRIPT,
-                                     code_commit="fixture"))
-    write_gz_json(rec, data / "live" / "recording.json.gz")
+    write_gz_json(fake_recording(), data / "live" / "recording.json.gz")

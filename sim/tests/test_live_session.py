@@ -217,3 +217,41 @@ def test_tick_lateness_is_measured_after_waking():
     end = asyncio.run(go())
     assert end["type"] == "end" and end["stats"]["ticks"] == 6
     assert end["stats"]["late_p95_ms"] >= 40
+
+
+def test_resume_from_no_frame_starts_at_frame_zero():  # 사소 3
+    req = ResumeRequest("s1", tuple(s.scene_id for s in SCENES), (), (-1, -1))
+    _, msgs = run_session(resume=req)
+    assert msgs[0]["resumed_from"] == [-1, -1]
+    assert frames_of(msgs, 0)[0]["k"] == 0
+
+
+def test_stopped_event_never_precedes_a_stopping_frame():  # 사소 4: 카드가 정지 → 정지 중 → 정지로 깜빡이지 않게
+    def on_tick(s, t, msgs, box):
+        if t == 30:
+            s.command(Command("c1", 0, "stop"))
+
+    _, msgs = run_session(on_tick)
+    i = next(i for i, m in enumerate(msgs) if m["type"] == "event" and m.get("state") == "stopped" and m["run"] == 0)
+    later = [m for m in msgs[i:] if m["type"] == "frame" and m["run"] == 0]
+    assert later and all(m["state"] == "stopped" for m in later[:5])
+    assert msgs[i]["k"] == later[0]["k"]
+
+
+def test_partial_start_failure_closes_already_started_runs():  # 사소 5
+    made: list = []
+
+    def factory(scene, run):
+        if run == 1:
+            raise RuntimeError("두 번째 실행을 띄우지 못함")
+        h = LocalRunHandle(FakeRun(scene, run))
+        made.append(h)
+        return h
+
+    async def go():
+        s = LiveSession(SCENES, factory, Outbox(), tick_s=0)
+        with pytest.raises(RuntimeError):
+            await s.start()
+
+    asyncio.run(go())
+    assert len(made) == 1 and made[0].closed
