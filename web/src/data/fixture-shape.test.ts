@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { expect, test } from 'vitest'
-import type { EpisodeJson, IndexJson, MapJson, ScorecardJson } from './types'
+import type { EpisodeJson, IndexJson, LineageJson, MapJson, ScorecardJson } from './types'
 
 // Python(sim/avp)이 만든 커밋된 픽스처가 types.ts 모양과 맞는지 — 두 언어 사이 형식 어긋남 방지
 const base = 'e2e/fixtures/data'
@@ -36,6 +36,11 @@ test('index·scorecard·episode·map이 types.ts 모양과 맞는다', () => {
   expect(readFileSync(`${base}/${idx.camera!.e2e[idx.hero_scene_id!]}`).subarray(4, 8).toString()).toBe('ftyp')
   const e2e = gz<EpisodeJson>(`episodes/e2e/${idx.hero_scene_id}.json.gz`)
   expect(e2e.meta.model).toMatch(/@/)
+  // 계보: e2e 실행에는 모델 id·학습 데이터 id가 붙고, 규칙 기반 운전자에는 없다 (최종 검토 Important 3)
+  const lin = JSON.parse(readFileSync(`${base}/lineage.json`, 'utf8')) as LineageJson
+  const runs = Object.values(lin.runs)
+  expect(runs.filter((r) => r.driver === 'e2e').map((r) => [r.model, r.train_data])).toEqual([[e2e.meta.model, 'fixture']])
+  expect(runs.filter((r) => r.driver !== 'e2e').every((r) => r.model === undefined)).toBe(true)
 
   const map = gz<MapJson>(`maps/${idx.hero_scene_id}.json.gz`)
   expect(map.schema).toBe('avp.map/1')

@@ -145,6 +145,10 @@ export interface LineageRun {
   metadrive_version: string
   scene_set_id: string
   dataset_id: string
+  /** 학습 모델 운전자(e2e)만: "<파일>@<sha256 앞 12자리>" */
+  model?: string
+  /** 학습 모델 운전자(e2e)만: 학습 데이터 묶음 id */
+  train_data?: string
 }
 export interface LineageSceneSet {
   suite: 'pg' | 'real'

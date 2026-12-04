@@ -16,7 +16,7 @@ from pathlib import Path
 
 from avp.frames import read_gz_json
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: runs.model·train_data (학습 모델 운전자의 모델 id·학습 데이터 id)
 SPLIT_LABEL = {"dev": "개발용", "test": "시험용"}
 DENSITY_LABEL = {"low": "낮음", "mid": "중간", "high": "높음"}
 
@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS runs(
   origin TEXT NOT NULL CHECK(origin IN ('recorded', 'reconstructed')),
   command TEXT, started_at TEXT NOT NULL, finished_at TEXT NOT NULL,
   driver TEXT NOT NULL, driver_version TEXT NOT NULL, code_commit TEXT NOT NULL, metadrive_version TEXT NOT NULL,
-  scene_set_id TEXT NOT NULL REFERENCES scene_sets(id), dataset_id TEXT NOT NULL REFERENCES datasets(id));
+  scene_set_id TEXT NOT NULL REFERENCES scene_sets(id), dataset_id TEXT NOT NULL REFERENCES datasets(id),
+  model TEXT, train_data TEXT);
 -- 같은 입력이면 결과 파일도 같은 바이트라(계산 시간 지표가 없는 운전자) 지문은 여러 실행에 나올 수 있다 → UNIQUE 아님
 CREATE TABLE IF NOT EXISTS episodes(
   run_id INTEGER NOT NULL REFERENCES runs(id), scene_id TEXT NOT NULL, file TEXT NOT NULL, file_sha256 TEXT NOT NULL,
@@ -46,7 +47,12 @@ def connect(path: Path) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript(_SCHEMA)
-    conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
+    # 스키마 1 원장: 모델 칸을 더한다(값은 import_existing이 결과 파일 meta로 채움)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(runs)")}
+    for col in ("model", "train_data"):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE runs ADD COLUMN {col} TEXT")
+    conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
     conn.commit()
     return conn
 
@@ -90,8 +96,9 @@ def _description(suite: str, split: str, metas: Sequence[dict]) -> str:
 
 
 def _run_key(meta: dict) -> tuple:
+    """같은 실행으로 묶는 기준. 학습 모델 운전자는 버전이 같아도(1.0.0-dev 라운드들) 모델이 다르면 다른 실행이다."""
     return (meta["driver"], meta["driver_version"], meta["split"], _suite(meta), meta["code_commit"],
-            meta["metadrive_version"])
+            meta["metadrive_version"], meta.get("model") or "")
 
 
 def record_run(conn: sqlite3.Connection, *, origin: str, command: str | None, started_at: str, finished_at: str,
@@ -116,9 +123,9 @@ def record_run(conn: sqlite3.Connection, *, origin: str, command: str | None, st
                      (ds["id"], ds["kind"], ds["version"], json.dumps(ds["detail"], ensure_ascii=False)))
         cur = conn.execute(
             "INSERT INTO runs(origin, command, started_at, finished_at, driver, driver_version, code_commit, "
-            "metadrive_version, scene_set_id, dataset_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "metadrive_version, scene_set_id, dataset_id, model, train_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (origin, command, started_at, finished_at, first["driver"], first["driver_version"], first["code_commit"],
-             first["metadrive_version"], ss["id"], ds["id"]))
+             first["metadrive_version"], ss["id"], ds["id"], first.get("model"), first.get("train_data")))
         run_id = int(cur.lastrowid)
         for path, ep in episodes:
             try:
@@ -140,6 +147,7 @@ def _iso_mtime(ts: float) -> str:
 def import_existing(conn: sqlite3.Connection, data_dir: Path) -> list[int]:
     """원장에 없는 결과 파일을 (운전자, 버전, 분할, 장면 묶음, 커밋, MetaDrive 버전)으로 묶어 실행으로 재구성한다."""
     data_dir = Path(data_dir)
+    _fill_models(conn, data_dir)
     known = {r[0] for r in conn.execute("SELECT DISTINCT file_sha256 FROM episodes")}
     groups: dict[tuple, list[Path]] = defaultdict(list)
     for path in sorted(data_dir.glob("runs/*/*.json.gz")):
@@ -152,6 +160,23 @@ def import_existing(conn: sqlite3.Connection, data_dir: Path) -> list[int]:
         new_ids.append(record_run(conn, origin="reconstructed", command=None, started_at=_iso_mtime(min(mtimes)),
                                   finished_at=_iso_mtime(max(mtimes)), episode_paths=paths, data_dir=data_dir))
     return new_ids
+
+
+def _fill_models(conn: sqlite3.Connection, data_dir: Path) -> None:
+    """스키마 1 시절 기록된 실행의 빈 모델 칸을 그 실행 결과 파일의 meta로 채운다(지문이 같은 파일만 — 기록은 바꾸지 않음)."""
+    rows = conn.execute("SELECT e.run_id, e.file, e.file_sha256 FROM episodes e JOIN runs r ON r.id = e.run_id "
+                        "WHERE r.model IS NULL ORDER BY e.run_id").fetchall()
+    done: set[int] = set()
+    with conn:
+        for run_id, file, sha in rows:
+            path = Path(data_dir) / file
+            if run_id in done or not path.exists() or _sha256(path) != sha:
+                continue
+            done.add(run_id)
+            meta = read_gz_json(path)["meta"]
+            if meta.get("model"):
+                conn.execute("UPDATE runs SET model = ?, train_data = ? WHERE id = ?",
+                             (meta["model"], meta.get("train_data"), run_id))
 
 
 def list_runs(conn: sqlite3.Connection) -> list[dict]:
@@ -192,6 +217,7 @@ def lineage(conn: sqlite3.Connection, data_dir: Path) -> dict:
         # 명령 원문(command)은 싣지 않는다: 절대 경로에 로컬 계정명이 들어갈 수 있다(원장에는 남음)
         runs[str(rid)] = {k: r[k] for k in ("origin", "started_at", "finished_at", "driver", "driver_version",
                                             "code_commit", "metadrive_version", "scene_set_id", "dataset_id")}
+        runs[str(rid)].update({k: r[k] for k in ("model", "train_data") if r[k]})  # 학습 모델 운전자만
         s = conn.execute("SELECT * FROM scene_sets WHERE id = ?", (r["scene_set_id"],)).fetchone()
         scene_sets[s["id"]] = {"suite": s["suite"], "split": s["split"], "n": s["n"], "description": s["description"]}
         d = conn.execute("SELECT * FROM datasets WHERE id = ?", (r["dataset_id"],)).fetchone()

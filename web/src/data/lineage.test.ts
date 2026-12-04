@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { commitLink, datasetLabel, groupLineage, originLabel, runDate } from './lineage'
+import { commitLink, datasetLabel, groupLineage, modelLabel, originLabel, runDate } from './lineage'
 import type { LineageJson } from './types'
 
 const run = (commit: string) => ({
@@ -40,4 +40,11 @@ test('실행 날짜는 한국 시각, 재구성이면 파일 수정 시각이라
   const base = { ...run('abc1234'), finished_at: '2026-12-01T20:00:00+00:00' }
   expect(runDate({ ...base, origin: 'reconstructed' })).toBe('2026-12-02 (파일 수정 시각)')
   expect(runDate({ ...base, origin: 'recorded' })).toBe('2026-12-02')
+})
+
+test('학습 모델 운전자의 실행에는 모델 id와 학습 데이터 id를 붙인다', () => { // 최종 검토(작업 11) Important 3
+  expect(modelLabel({ ...run('abc1234'), driver: 'e2e', model: 'e2e-1.0.0.onnx@4afd9ce0c2cb', train_data: '4159a1be2298' }))
+    .toBe('모델 e2e-1.0.0.onnx@4afd9ce0c2cb · 학습 데이터 4159a1be2298')
+  expect(modelLabel({ ...run('abc1234'), model: 'm.onnx@aaaaaaaaaaaa' })).toBe('모델 m.onnx@aaaaaaaaaaaa')
+  expect(modelLabel(run('abc1234'))).toBeNull()
 })

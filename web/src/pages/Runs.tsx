@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import runLedger from '../content/ko/run-ledger.md?raw'
-import { commitLink, datasetLabel, originLabel, runDate } from '../data/lineage'
+import { commitLink, datasetLabel, modelLabel, originLabel, runDate } from '../data/lineage'
 import { loadLineage } from '../data/load'
 import { SPLIT_LABEL } from '../data/labels'
 import { useData } from '../data/useData'
@@ -38,7 +38,10 @@ export default function Runs() {
                         <tr key={id}>
                           <th scope="row">{id}</th>
                           <td className="wrap">{runDate(r)}</td>
-                          <td className="wrap">{r.driver} {r.driver_version}</td>
+                          <td className="wrap">
+                            {r.driver} {r.driver_version}
+                            {modelLabel(r) && <small className="run-model"><br />{modelLabel(r)}</small>}
+                          </td>
                           <td>{SPLIT_LABEL[ss?.split ?? 'dev'] ?? ss?.split}</td>
                           <td className="wrap">{ss?.description}</td>
                           <td>{c.href ? <a href={c.href}>{c.label}</a> : c.label}{c.dirty && ' (작업 중 변경 포함)'}</td>

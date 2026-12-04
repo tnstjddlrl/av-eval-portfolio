@@ -40,7 +40,7 @@ def test_schema_and_recorded_run(tmp_path):
     assert (run["id"], run["origin"], run["driver_version"], run["code_commit"], run["episodes"]) == \
         (rid, "recorded", "1.0.0", "abc1234", 2)
     assert run["scene_set"] == "시험용 합성 장면 2개 (교통량 중간)"
-    assert conn.execute("select value from meta where key='schema_version'").fetchone()[0] == "1"
+    assert conn.execute("select value from meta where key='schema_version'").fetchone()[0] == "2"
 
 
 def test_mixed_files_are_not_one_run(tmp_path):
@@ -175,3 +175,53 @@ def test_lineage_export_has_no_command_line(tmp_path):  # 최종 검토: 로컬 
                finished_at="t", episode_paths=sorted(data.glob("runs/v1/*.json.gz")), data_dir=data)
     lin = lineage(conn, data)
     assert all("command" not in r for r in lin["runs"].values()) and "/Users/" not in str(lin)
+
+
+def _write_model(data: Path, seed: int, model: str, train_data: str = "td-1") -> Path:
+    """학습 모델 운전자(e2e) 결과 파일 — meta에 모델 id와 학습 데이터 id가 있다."""
+    sid = f"dev-low-{seed:05d}"
+    ep = _episode(sid, "dev", "low", seed, "v2", 20, 1, "arrived")
+    meta = replace(ep.meta, driver="e2e", driver_version="1.0.0-dev", code_commit="abc1234", model=model,
+                   train_data=train_data)
+    path = data / "runs" / "e2e" / f"{sid}.json.gz"
+    write_gz_json(episode_to_json(replace(ep, meta=meta)), path)
+    return path
+
+
+def test_model_and_training_data_are_part_of_the_run(tmp_path):  # 최종 검토(작업 11) Important 3
+    data = tmp_path / "data"
+    _write_model(data, 0, "r1.onnx@aaaaaaaaaaaa")
+    _write_model(data, 1, "r2.onnx@bbbbbbbbbbbb", "td-2")
+    _write(data, "v2", "dev", "low", 0, "abc1234")
+    conn = connect(data / "ledger.sqlite")
+    assert len(import_existing(conn, data)) == 3  # 같은 버전·커밋이라도 모델이 다르면 다른 실행
+    runs = {(r["driver"], r["model"]): r for r in list_runs(conn)}
+    assert runs[("e2e", "r1.onnx@aaaaaaaaaaaa")]["train_data"] == "td-1"
+    assert runs[("v2", None)]["train_data"] is None
+    lin = lineage(conn, data)["runs"]
+    e2e = sorted((r["model"], r["train_data"]) for r in lin.values() if r["driver"] == "e2e")
+    assert e2e == [("r1.onnx@aaaaaaaaaaaa", "td-1"), ("r2.onnx@bbbbbbbbbbbb", "td-2")]
+    assert all("model" not in r and "train_data" not in r for r in lin.values() if r["driver"] == "v2")
+
+
+def test_old_ledger_gains_model_columns_and_import_fills_them(tmp_path):
+    """스키마 1 원장(모델 칸 없음)에 이미 기록된 e2e 실행 → connect가 칸을 더하고, import가 결과 파일 meta로 채운다."""
+    import sqlite3
+
+    data = tmp_path / "data"
+    path = _write_model(data, 0, "e2e-1.0.0.onnx@4afd9ce0c2cb", "4159a1be2298")
+    conn = connect(data / "ledger.sqlite")
+    rid = record_run(conn, origin="recorded", command=None, started_at="t", finished_at="t", episode_paths=[path],
+                     data_dir=data)
+    conn.execute("UPDATE runs SET model = NULL, train_data = NULL")  # 스키마 1 시절 기록처럼
+    conn.commit()
+    conn.close()
+    old = sqlite3.connect(data / "ledger.sqlite")  # 칸 자체가 없는 옛 원장으로 되돌린다
+    old.executescript("ALTER TABLE runs DROP COLUMN model; ALTER TABLE runs DROP COLUMN train_data;"
+                      "UPDATE meta SET value = '1' WHERE key = 'schema_version';")
+    old.close()
+    conn = connect(data / "ledger.sqlite")
+    assert conn.execute("select value from meta where key='schema_version'").fetchone()[0] == "2"
+    assert import_existing(conn, data) == []  # 새 실행은 만들지 않고
+    run = {r["id"]: r for r in list_runs(conn)}[rid]
+    assert (run["model"], run["train_data"]) == ("e2e-1.0.0.onnx@4afd9ce0c2cb", "4159a1be2298")  # 빈 칸만 채운다

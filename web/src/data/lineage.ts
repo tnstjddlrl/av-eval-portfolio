@@ -44,3 +44,9 @@ export function runDate(run: Pick<LineageRun, 'origin' | 'finished_at'>): string
   const day = Number.isNaN(d.getTime()) ? run.finished_at.slice(0, 10) : KST_DATE.format(d)
   return run.origin === 'reconstructed' ? `${day} (파일 수정 시각)` : day
 }
+
+/** 학습 모델 운전자의 실행: 어떤 모델 파일·학습 데이터로 만든 숫자인지 (규칙 기반 운전자는 null) */
+export function modelLabel(run: Pick<LineageRun, 'model' | 'train_data'>): string | null {
+  if (!run.model) return null
+  return run.train_data ? `모델 ${run.model} · 학습 데이터 ${run.train_data}` : `모델 ${run.model}`
+}
