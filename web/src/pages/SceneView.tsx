@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import {
-  BLOCK_LABEL, DENSITY_LABEL, DRIVER_ORDER, isFailure, LOCATION_LABEL, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD, REAL_TIMEOUT,
-  SPLIT_LABEL, TEST_BADGE,
+  BLOCK_LABEL, DENSITY_LABEL, DRIVER_ORDER, E2E, isFailure, LOCATION_LABEL, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD, REAL_TIMEOUT,
+  SPLIT_LABEL, TEACHER, TEST_BADGE,
 } from '../data/labels'
 import { dataBase, DataLoadError, loadEpisode, loadIndex, loadMap } from '../data/load'
 import type { EpisodeJson, SceneResult } from '../data/types'
 import { useData } from '../data/useData'
 import { t } from '../i18n'
 import { McapButton } from '../mcap/McapButton'
+import { CameraVideo } from '../player/CameraVideo'
 import { Player, preloadScene3D } from '../player/Player'
 import { NuScenesAttribution } from '../ui/Attribution'
 import { Status } from '../ui/Status'
@@ -61,7 +62,9 @@ export default function SceneView() {
     if (!scene) throw new DataLoadError('not_found')
     const driver = params.get('driver') ?? DRIVER_ORDER.find((d) => scene.results[d]) ?? Object.keys(scene.results)[0]
     if (!scene.results[driver]) throw new DataLoadError('not_found')
-    const compare = params.get('compare')
+    // E2E 학생을 볼 때는 선생님 v2와 겹쳐 보는 것이 기본이다(주소에 compare=none이면 비교 없음)
+    const raw = params.get('compare')
+    const compare = raw === null ? (driver === E2E && scene.results[TEACHER] ? TEACHER : null) : raw === 'none' ? null : raw
     const compareOk = !!compare && compare !== driver && !!scene.results[compare]
     const [map, ep, cep] = await Promise.all([
       loadMap(sceneId),
@@ -75,9 +78,13 @@ export default function SceneView() {
       {({ index, scene, driver, compare, map, ep, cep }) => {
         const labels = Object.fromEntries(index.drivers.map((d) => [d.name, d.label]))
         const clip = index.clips.find((c) => c.scene_id === sceneId && c.driver === driver)
+        const camera = index.camera?.[driver]?.[sceneId]
+        const rawCompare = params.get('compare')
         const real = scene.density === 'real'
         // 이 장면에 결과가 있는 운전자만 (합성 장면에 '실제 운전자'가 늘 비활성으로 보이지 않게 — 최종 검토)
-        const drivers = index.drivers.filter((d) => scene.results[d.name])
+        // 순서는 DRIVER_ORDER(최신 내 버전 → E2E 학생 → 이전 버전 → 참고선 → 실제 운전자), 모르는 운전자는 뒤에
+        const rank = (name: string) => (DRIVER_ORDER.indexOf(name) + 99) % 99
+        const drivers = index.drivers.filter((d) => scene.results[d.name]).sort((a, b) => rank(a.name) - rank(b.name))
         const set = (next: Record<string, string | null>) => {
           const p = new URLSearchParams(params)
           for (const [k, v] of Object.entries(next)) {
@@ -119,15 +126,15 @@ export default function SceneView() {
               <span>{t('scene.driver')}</span>
               {drivers.map((d) => (
                 <button key={d.name} type="button" aria-pressed={d.name === driver}
-                  onClick={() => set({ driver: d.name, compare: compare === d.name ? null : compare })}>
+                  onClick={() => set({ driver: d.name, compare: rawCompare === d.name ? null : rawCompare })}>
                   {d.label}
                 </button>
               ))}
               <span className="sep" />
               <label className="compare-select">
                 {t('scene.compare')}
-                <select value={compare ?? ''} onChange={(e) => set({ compare: e.target.value || null })}>
-                  <option value="">{t('scene.compareNone')}</option>
+                <select value={compare ?? 'none'} onChange={(e) => set({ compare: e.target.value })}>
+                  <option value="none">{t('scene.compareNone')}</option>
                   {drivers.filter((d) => d.name !== driver).map((d) => (
                     <option key={d.name} value={d.name}>{d.label}</option>
                   ))}
@@ -174,7 +181,11 @@ export default function SceneView() {
                 label={driver}
                 startT={startT}
                 compare={cep ? { ep: cep, label: compare! } : undefined}
+                side={camera ? (c) => <CameraVideo src={`${dataBase()}/${camera}`} t={c.t} playing={c.playing} rate={c.rate} /> : undefined}
               />
+            )}
+            {view !== 'clip' && driver === E2E && (
+              <p className="note camera-note" role="note">{t(camera ? 'camera.note' : 'camera.missing')}</p>
             )}
             {view !== 'clip' && hasNonVehicle(ep) && <KindLegend />}
           </>

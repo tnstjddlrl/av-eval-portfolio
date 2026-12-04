@@ -170,3 +170,22 @@ def test_release_flags_missing_or_wrong_live_recording(tmp_path):  # 관제 보�
     assert any("관제 보기 녹화본" in p and "live record" in p for p in missing)
     wrong = release_problems(make_repo(tmp_path / "wrong", live={"schema": "x", "entries": []}))
     assert any("관제 보기 녹화본" in p for p in wrong)
+
+
+def test_release_limits_camera_video_sizes(tmp_path):  # 작업 10: 카메라 영상은 장면당 ≤1MB, 합계 ≤60MB
+    repo = make_repo(tmp_path)
+    cam = repo / "web/public/data/camera/e2e"
+    cam.mkdir(parents=True)
+    with open(cam / "test-low-10000.mp4", "wb") as f:
+        f.truncate(1_000_001)
+    probs = release_problems(repo)
+    assert any("camera/e2e/test-low-10000.mp4" in p for p in probs) and not any("60MB" in p for p in probs)
+    (cam / "test-low-10000.mp4").unlink()
+    for i in range(61):  # 하나하나는 한도 안(1,000,000바이트), 합계 61MB
+        with open(cam / f"test-low-{10000 + i}.mp4", "wb") as f:
+            f.truncate(1_000_000)
+    probs = release_problems(repo)
+    assert any("60MB" in p for p in probs) and not any(".mp4" in p for p in probs)
+    for f in list(cam.glob("*.mp4"))[:2]:
+        f.unlink()
+    assert release_problems(repo) == []

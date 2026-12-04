@@ -128,8 +128,9 @@ test.describe('휴대폰 세로 화면', () => {
       for (const el of bar.children) {
         const r = el.getBoundingClientRect()
         if (r.width === 0 || getComputedStyle(el).position === 'absolute') continue
-        const top = Math.round(r.top)
-        rows.set(top, Math.min(rows.get(top) ?? Infinity, r.left - left))
+        // 같은 줄의 항목은 세로 가운데 정렬이라 위쪽 좌표가 키만큼 다르다 → 가운데 높이로 줄을 가른다
+        const row = Math.round(r.top + r.height / 2)
+        rows.set(row, Math.min(rows.get(row) ?? Infinity, r.left - left))
       }
       return [...rows.values()]
     })
@@ -347,4 +348,55 @@ test('분석 파일이 깨져도 실패 분석 화면의 나머지는 보인다'
 test('장면 주소의 ?t=로 그 시각에서 재생을 시작한다', async ({ page }) => {
   await page.goto(`/scenes/${await heroId(page)}?driver=v1&t=1.5`)
   await expect(page.getByTestId('time')).toHaveAttribute('data-t', '1.500')
+})
+
+// 작업 10: E2E 카메라 영상 — 장면 id는 index.json의 camera에서 읽는다(배포본에서도 같은 테스트)
+async function e2eCameraScene(page: Page): Promise<string | undefined> {
+  const idx = await (await page.request.get('/data/index.json')).json()
+  return Object.keys(idx.camera?.e2e ?? {})[0]
+}
+
+test('E2E 장면: 모델이 본 카메라 영상이 시간 막대를 따라가고, 비교 기본값은 선생님 v2', async ({ page }) => {
+  const sid = await e2eCameraScene(page)
+  test.skip(!sid, '카메라 영상이 없는 데이터')
+  await page.goto(`/scenes/${sid}?driver=e2e`)
+  const video = page.getByTestId('camera-video').locator('video')
+  await expect(video).toBeVisible()
+  await expect(page.getByText('모델이 본 화면 그대로(160×96)')).toBeVisible()
+  await expect(page.getByTestId('chart-legend').first()).toContainText('v2')
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(1)
+  await page.getByRole('slider', { name: '재생 위치' }).fill('2.5')
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => Math.abs(v.currentTime - 2.5))).toBeLessThanOrEqual(0.2)
+  await page.getByRole('slider', { name: '재생 위치' }).fill('0.7')
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => Math.abs(v.currentTime - 0.7))).toBeLessThanOrEqual(0.2)
+})
+
+test('카메라 영상을 못 받아도 안내가 나오고 재생은 된다', async ({ page }) => { // Review Focus 5
+  const sid = await e2eCameraScene(page)
+  test.skip(!sid, '카메라 영상이 없는 데이터')
+  await page.route('**/camera/**', (r) => r.abort())
+  await page.goto(`/scenes/${sid}?driver=e2e`)
+  await expect(page.getByText('카메라 영상을 불러오지 못했습니다')).toBeVisible()
+  await page.getByRole('button', { name: '재생', exact: true }).click()
+  await expect.poll(async () => Number(await page.getByTestId('time').getAttribute('data-t'))).toBeGreaterThan(0.2)
+})
+
+test('성적표에 E2E 행과 계산 시간, 계산 시간 설명', async ({ page }) => {
+  const sc = await (await page.request.get('/data/scorecard.json')).json()
+  test.skip(!sc.groups.some((g: { driver: string }) => g.driver === 'e2e'), 'E2E 결과가 없는 데이터')
+  await page.goto('/scorecard')
+  const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'E2E 카메라 (학생)' }) }).first()
+  await expect(row).toBeVisible()
+  await expect(row.locator('td').last()).toHaveText(/^\d+\.\d{2} /)
+  await expect(page.getByTestId('e2e-latency-note')).toContainText('렌더링')
+})
+
+test('첫 화면: 모듈형 vs E2E 한 줄', async ({ page }) => {
+  const sc = await (await page.request.get('/data/scorecard.json')).json()
+  test.skip(!sc.groups.some((g: { driver: string }) => g.driver === 'e2e'), 'E2E 결과가 없는 데이터')
+  await page.goto('/')
+  const line = page.getByTestId('modular-vs-e2e')
+  await expect(line).toContainText('E2E')
+  await expect(line).toContainText('teacher-student')
+  await expect(line).toContainText(/\d+\.\d% vs \d+\.\d%/)
 })

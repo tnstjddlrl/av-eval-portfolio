@@ -55,3 +55,29 @@ def test_run_mapcheck_lists_blocked_seeds_with_segments():
     r = run_mapcheck("dev", seeds=[0, 62])
     assert r["split"] == "dev" and r["seeds_checked"] == 2
     assert r["blocked"] == {"62": [["3R0_0_", "3R0_1_"]]}
+
+
+def test_ends_on_route_tells_route_lanes_from_other_branches(md_env):  # 작업 10: '경로 안내와 다른 길' 판정
+    import math
+
+    from avp.sim.mapcheck import ends_on_route, lane_covers
+
+    env = md_env("dev", "low", {"traffic_density": 0.0})
+    env.reset(seed=0)
+    lane = env.agent.lane
+    x, y = lane.position(5.0, 0.0)
+    assert ends_on_route(env, x, y, lane.heading_theta_at(5.0))
+    cps = list(env.agent.navigation.checkpoints)
+    pairs = set(zip(cps, cps[1:]))
+    net = env.current_map.road_network
+    route = [ln for a, b in pairs for ln in net.graph[a][b]]
+    # 경로 차선 어느 것도 덮지 않는(교차로 입구처럼 겹치지 않는) 다른 갈래 차선의 한가운데
+    other = next(ln for ln in net.get_all_lanes() if tuple(ln.index[:2]) not in pairs and ln.length > 10
+                 and not any(lane_covers(r, *ln.position(ln.length / 2, 0.0), ln.heading_theta_at(ln.length / 2))
+                             for r in route))
+    s = other.length / 2
+    assert not ends_on_route(env, *other.position(s, 0.0), other.heading_theta_at(s))
+    # 경로 차선 위에서 거꾸로 서 있으면(마주 오는 방향) 경로 위로 치지 않는다
+    assert lane_covers(lane, x, y, lane.heading_theta_at(5.0)) and not lane_covers(lane, x, y, lane.heading_theta_at(5.0) + math.pi)
+    # 어느 차선과도 멀면 판정할 수 없으므로 경로 위로 둔다(실패 유형을 함부로 바꾸지 않음)
+    assert ends_on_route(env, 1e4, 1e4, 0.0)

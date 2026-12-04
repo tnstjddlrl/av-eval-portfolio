@@ -1,4 +1,4 @@
-import { DENSITY_LABEL, DRIVER_LEGEND, DRIVER_ORDER, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD, REAL_TIMEOUT, shortLabel, SPLIT_LABEL } from '../data/labels'
+import { DENSITY_LABEL, DRIVER_LEGEND, DRIVER_ORDER, E2E, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD, REAL_TIMEOUT, shortLabel, SPLIT_LABEL } from '../data/labels'
 import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { loadIndex, loadLineage, loadScorecard } from '../data/load'
@@ -130,6 +130,9 @@ export default function Scorecard() {
               <Link to="/runs">실행 기록 전체 보기</Link>
             </p>
             <p className="note" data-testid="driver-legend">{DRIVER_LEGEND}</p>
+            {sc.groups.some((g) => g.driver === E2E) && (
+              <p className="note" data-testid="e2e-latency-note">{t('scorecard.e2eLatency')}</p>
+            )}
             {splits.map((s) => {
               const groups = sc.groups.filter((g) => g.split === s && g.density !== 'real')
               const realGroups = sc.groups.filter((g) => g.split === s && g.density === 'real')
@@ -139,7 +142,9 @@ export default function Scorecard() {
                   <h2>
                     {SPLIT_LABEL[s]} 세트{s === 'test' ? ' — 튜닝·학습에 사용 안 함' : ' — 튜닝·실패 분석에 사용'}
                   </h2>
-                  {groups.length > 0 && <Table groups={groups} labels={labels} lineage={lineage} />}
+                  {groups.length > 0 && (
+                    <Table groups={[...groups].sort((a, b) => order(a.driver) - order(b.driver))} labels={labels} lineage={lineage} />
+                  )}
                   <RealSection split={s} groups={realGroups} labels={labels} real={sc.real} lineage={lineage} />
                 </section>
               )

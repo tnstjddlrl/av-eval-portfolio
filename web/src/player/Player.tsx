@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react'
 import { poseAt } from '../data/pose'
 import type { EpisodeJson, MapJson } from '../data/types'
 import { t as tr } from '../i18n'
@@ -6,7 +6,7 @@ import { Loading } from '../ui/Loading'
 import { LineChart } from './LineChart'
 import { maxOthers } from './scene-math'
 import { Timeline } from './Timeline'
-import { usePlayback } from './usePlayback'
+import { type Rate, usePlayback } from './usePlayback'
 import { WebGLBoundary, webglAvailable } from './WebGLBoundary'
 
 // three.js는 무거우므로 재생기를 쓸 때만 내려받는다. 재생기가 있는 화면은 데이터와 동시에 미리 받기 시작한다.
@@ -34,11 +34,13 @@ interface Props {
   showCharts?: boolean
   /** 처음 열 때의 재생 시각(초) — 실패 분석의 근거 링크가 ?t=로 넘긴다 */
   startT?: number
+  /** 3D 화면 옆 칸(예: E2E 카메라 영상) — 재생기 시계를 받아 함께 움직인다 */
+  side?: (clock: { t: number; playing: boolean; rate: Rate }) => ReactNode
 }
 
 const COMPARE_COLOR = 'var(--compare)'
 
-export function Player({ map, ep, label = ep.meta.driver, compare, autoplay = false, loop = false, showCharts = true, startT = 0 }: Props) {
+export function Player({ map, ep, label = ep.meta.driver, compare, autoplay = false, loop = false, showCharts = true, startT = 0, side }: Props) {
   const ts = ep.frames.t
   const cts = compare?.ep.frames.t
   const duration = Math.max(ts[ts.length - 1] ?? 0, cts ? (cts[cts.length - 1] ?? 0) : 0)
@@ -68,24 +70,34 @@ export function Player({ map, ep, label = ep.meta.driver, compare, autoplay = fa
     return compare ? [own, { label: compare.label, xs: compare.ep.frames.t, ys: compare.ep.frames.ego.map((e) => e[4]), color: COMPARE_COLOR }] : [own]
   }, [ep, compare, label, ts])
 
+  const scene = (
+    <div className="scene">
+      {gl ? (
+        <WebGLBoundary>
+          <Suspense fallback={<Loading />}>
+            <Scene3D map={map} ego={pose.ego} others={pose.others} capacity={capacity} plan={plan} ghost={ghost} follow={follow} onUserMove={() => setFollow(false)} />
+          </Suspense>
+        </WebGLBoundary>
+      ) : (
+        <div className="webgl-fallback" role="note">{tr('error.webgl')}</div>
+      )}
+      {!follow && (
+        <button type="button" className="follow" onClick={() => setFollow(true)}>
+          내 차 따라가기
+        </button>
+      )}
+    </div>
+  )
   return (
     <div className="player">
-      <div className="scene">
-        {gl ? (
-          <WebGLBoundary>
-            <Suspense fallback={<Loading />}>
-              <Scene3D map={map} ego={pose.ego} others={pose.others} capacity={capacity} plan={plan} ghost={ghost} follow={follow} onUserMove={() => setFollow(false)} />
-            </Suspense>
-          </WebGLBoundary>
-        ) : (
-          <div className="webgl-fallback" role="note">{tr('error.webgl')}</div>
-        )}
-        {!follow && (
-          <button type="button" className="follow" onClick={() => setFollow(true)}>
-            내 차 따라가기
-          </button>
-        )}
-      </div>
+      {side ? (
+        <div className="scene-row">
+          {scene}
+          <div className="scene-side">{side({ t: pb.t, playing: pb.playing, rate: pb.rate })}</div>
+        </div>
+      ) : (
+        scene
+      )}
       <Timeline
         duration={duration}
         t={pb.t}

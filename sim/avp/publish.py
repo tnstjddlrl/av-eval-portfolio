@@ -5,6 +5,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime, timezone
@@ -19,7 +20,9 @@ LABELS = {
     "v1": "v1 차선 유지",
     "v2": "v2 차선 변경·회피",
     "human": "실제 운전자 (nuScenes 기록 재생 · 참고용)",
+    "e2e": "E2E 카메라 (학생)",
 }
+CAMERA_DRIVERS = ("e2e",)  # 모델이 본 카메라 영상을 함께 싣는 운전자 (runner가 data/camera/<운전자>/에 남김)
 LATEST = "v2"  # 대표 장면·영상·첫 화면 숫자의 기준이 되는 최신 내 버전
 PREVIOUS = {"v2": "v1"}  # 개선 폭 = 새 버전 − 직전 버전
 
@@ -87,6 +90,47 @@ def _poster(src: Path, dst: Path) -> bool:
             return True
     dst.unlink(missing_ok=True)
     return False
+
+
+def _video_frames(path: Path) -> int | None:
+    """mp4 영상의 프레임 수(ffprobe, 머리 정보만 읽음). ffprobe가 없거나 읽지 못하면 None."""
+    if shutil.which("ffprobe") is None:
+        return None
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames",
+                            "-of", "csv=p=0", str(path)], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=POSTER_TIMEOUT_S)
+        return int(r.stdout.strip())
+    except (subprocess.TimeoutExpired, ValueError):
+        return None
+
+
+def _camera_videos(data_dir: Path, out_dir: Path, scenes: dict, n_frames: dict) -> dict[str, dict[str, str]]:
+    """시험용이고 공개 묶음에 든 장면의 카메라 영상만 싣는다(작업 10). {운전자: {장면: 경로}}.
+
+    영상 프레임 i = 행동 i(재생 시각 i × dt)이고, 끝 프레임(종료 순간)에는 행동이 없어 기록보다 1장 적을 수 있다.
+    길이가 이와 다르면 다른 실행의 영상이므로, 확인할 수 없으면(ffprobe 없음) 시간이 어긋날 수 있으므로 싣지 않는다.
+    """
+    camera: dict[str, dict[str, str]] = {}
+    dropped = []
+    for drv in CAMERA_DRIVERS:
+        for sid in sorted(scenes):
+            src = data_dir / "camera" / drv / f"{sid}.mp4"
+            if scenes[sid]["split"] != "test" or drv not in scenes[sid]["results"] or not src.exists():
+                continue
+            n, want = _video_frames(src), n_frames[(drv, sid)]
+            if n is None or not want - 1 <= n <= want:
+                dropped.append(f"{drv}/{sid}")
+                continue
+            rel = f"camera/{drv}/{sid}.mp4"
+            (out_dir / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, out_dir / rel)
+            camera.setdefault(drv, {})[sid] = rel
+    if dropped:
+        why = "ffprobe 없음" if shutil.which("ffprobe") is None else "기록과 길이가 다름"
+        print(f"카메라 영상 {len(dropped)}개를 싣지 않음({why}): {', '.join(dropped[:5])}"
+              f"{' …' if len(dropped) > 5 else ''}", file=sys.stderr)
+    return camera
 
 
 def _prepare_out(out_dir: Path) -> None:
@@ -161,7 +205,7 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     episodes = sorted(data_dir.glob("runs/*/*.json.gz"))
     _prepare_out(out_dir)
-    rows, versions, scenes, failures = [], {}, {}, {}
+    rows, versions, scenes, failures, n_frames = [], {}, {}, {}, {}
     for path in episodes:
         ep = read_gz_json(path)
         m = ep["meta"]
@@ -169,6 +213,7 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
                      "outcome": ep["outcome"], **ep["metrics"]})
         versions.setdefault(m["driver"], Counter())[m["driver_version"]] += 1
         failures[(m["driver"], m["scene_id"])] = ep.get("failure")
+        n_frames[(m["driver"], m["scene_id"])] = len(ep["frames"]["t"])
         if m["density"] == "real" and not (real_mode == "full" or (real_mode == "test" and m["split"] == "test")):
             continue  # 공개 범위 밖: 장면 목록·재생 파일에 넣지 않는다(성적표 숫자에는 위에서 이미 들어감)
         sc = scenes.setdefault(m["scene_id"], {"scene_id": m["scene_id"], "split": m["split"],
@@ -226,6 +271,7 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
         "hero_scene_id": pick_hero(rows),
         "scenes": [scenes[k] for k in sorted(scenes)],
         "clips": clips,
+        "camera": _camera_videos(data_dir, out_dir, scenes, n_frames),
     }
     (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), "utf-8")
     scorecard = aggregate(rows) | {"improvements": improvements(rows), "map_blocked": map_blocked}

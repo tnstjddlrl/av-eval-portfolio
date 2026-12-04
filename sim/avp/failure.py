@@ -27,6 +27,8 @@ def block_type(node: str | None) -> str:
 
 
 MAP_BLOCKED = "지도 결함: 실선이 길을 가로막음"
+# 끝날 때 내 차가 내비게이션 경로 밖 차선에 있음(교차로·로터리에서 안내와 다른 갈래로 감). 작업 10, E2E 실패 유형
+OFF_ROUTE = "경로 안내와 다른 길"
 
 
 # 실제 장면(nuScenes 기록 재생) 전용 유형. 주변 물체는 기록대로 움직이고 내 차에 반응하지 않는다.
@@ -84,7 +86,7 @@ def _nearest(ego: Ego, agents: Sequence[Agent], ego_size: tuple[float, float] | 
 def classify_failure(outcome: Outcome, ego: Ego, others: Sequence[Agent], end_node: str | None,
                      yaw_rate: float, *, end_segment: tuple[str, str] | None = None,
                      blocked: Sequence[tuple[str, str]] = (), real: bool = False,
-                     ego_size: tuple[float, float] | None = None) -> dict | None:
+                     ego_size: tuple[float, float] | None = None, on_route: bool = True) -> dict | None:
     """실패 유형·위치. blocked = 경로에서 모든 차선이 실선에 가로막힌 도로 조각들(avp.sim.mapcheck).
 
     그 조각 안이나 바로 앞 조각에서의 실선 침범·이탈은 운전자 실패가 아니라 지도 결함으로 따로 센다.
@@ -92,6 +94,8 @@ def classify_failure(outcome: Outcome, ego: Ego, others: Sequence[Agent], end_no
     충돌 상대는 결과 종류에 맞는 물체 중 가장 가까운 것(차량 충돌 → 차량, 물체 충돌 → 차량이 아닌 것).
     ego_size(내 차 길이, 폭)를 주면 "가장 가까운"을 외곽 간격으로 잰다 — 실제 장면처럼 옆 차로의 차 중심이 더 가까워도
     실제로 닿은 것은 뒤차인 경우를 구분하려고(최종 검토 Important 1). 자체 생성 지도는 주지 않는다(분류 규칙 그대로).
+    on_route=False(자체 생성 지도, 끝 위치가 경로 밖 차선 — avp.sim.mapcheck.ends_on_route)면 결과 종류와 상관없이
+    '경로 안내와 다른 길'이다. 실제 장면은 기록 경로 규칙(REAL_OFF_ROUTE)을 쓰므로 보지 않는다.
     """
     if outcome == "arrived":
         return None
@@ -99,6 +103,8 @@ def classify_failure(outcome: Outcome, ego: Ego, others: Sequence[Agent], end_no
         for seg in blocked:
             if end_segment == tuple(seg) or end_segment[1] == seg[0]:
                 return {"kind": MAP_BLOCKED, "block": block_type(seg[1])}
+    if not real and not on_route:
+        return {"kind": OFF_ROUTE, "block": block_type(end_node)}
     block = None if real else block_type(end_node)
     if outcome == "crash_vehicle":
         o = _nearest(ego, [a for a in others if a.kind == "vehicle"], ego_size)

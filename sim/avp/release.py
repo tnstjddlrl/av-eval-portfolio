@@ -55,12 +55,28 @@ def release_problems(repo_root: Path) -> list[str]:
         if dev_real:
             problems.append(REAL_SCOPE)
     problems += (_analysis_problems(site) + _key_problems(root, site) + _og_problems(root, site)
-                 + _live_problems(site))
+                 + _live_problems(site) + _camera_problems(site))
     for d in idx.get("drivers", []):
         if d.get("version", "").endswith("-dev"):
             problems.append(f"확정되지 않은 버전: {d['name']} {d['version']} (-dev)")
     if not any(s.get("split") == "test" for s in idx.get("scenes", [])):
         problems.append("시험용 세트 결과 없음 (버전 확정 후 run --split test --confirm-final)")
+    return problems
+
+
+MAX_VIDEO_BYTES = 1_000_000  # 카메라 영상 장면당 (작업 10)
+MAX_VIDEO_TOTAL = 60_000_000  # 카메라 영상 합계
+
+
+def _camera_problems(site: Path) -> list[str]:
+    """E2E 카메라 영상: 장면당 1MB, 합계 60MB 한도 — 사이트 용량(배포 묶음)과 방문자 데이터를 지킨다."""
+    videos = sorted(site.glob("camera/**/*.mp4"))
+    sizes = {p: p.stat().st_size for p in videos}
+    problems = [f"카메라 영상이 1MB를 넘음: {p.relative_to(site).as_posix()} ({n / 1e6:.2f}MB)"
+                for p, n in sizes.items() if n > MAX_VIDEO_BYTES]
+    total = sum(sizes.values())
+    if total > MAX_VIDEO_TOTAL:
+        problems.append(f"카메라 영상 합계가 60MB를 넘음: {total / 1e6:.1f}MB ({len(videos)}개)")
     return problems
 
 

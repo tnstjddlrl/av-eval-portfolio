@@ -10,6 +10,8 @@ MetaDrive는 차체가 실선 충돌 상자에 닿으면 장면을 끝낸다. �
 """
 from __future__ import annotations
 
+import math
+
 from collections import defaultdict
 
 import numpy as np
@@ -79,6 +81,36 @@ def blocked_route(env) -> list[tuple[str, str]]:
         if crossed and all(crossed):
             out.append((a, b))
     return out
+
+
+def lane_covers(lane, x: float, y: float, heading: float, margin: float = 0.5,
+                max_angle: float = math.pi / 4) -> bool:
+    """차선이 점을 덮는지: 길이 방향 안(앞뒤 1m 여유), 가로로 반폭 + margin 안, 진행 방향 차이 max_angle 미만."""
+    s, lat = lane.local_coordinates((x, y))
+    if not -1.0 <= s <= lane.length + 1.0 or abs(lat) > lane.width / 2 + margin:
+        return False
+    d = lane.heading_theta_at(min(max(s, 0.0), lane.length)) - heading
+    return abs((d + math.pi) % (2 * math.pi) - math.pi) < max_angle
+
+
+def ends_on_route(env, x: float, y: float, heading: float) -> bool:
+    """끝 위치가 내비게이션 경로 위인지('경로 안내와 다른 길' 판정, 작업 10).
+
+    경로 차선(checkpoints의 연속 쌍) 하나라도 덮으면 경로 위다 — 교차로 입구처럼 갈래 차선이 겹치는 곳에서
+    '가장 가까운 차선'만 보면 다른 갈래로 잘못 잡히기 때문이다(시험용 e2e 실패 270개에서 가장 가까운 차선 규칙은 24개,
+    이 규칙은 2개를 경로 밖으로 판정. 두 규칙이 다른 장면 중 그림으로 본 4개는 모두 경로 갈래 위였다).
+    아니면 진행 방향이 맞는(90° 안) 가까운 차선(가로 3m 여유)이 경로 밖일 때만 False. 그런 차선이 없으면 판정할 수
+    없으므로 True(실패 유형을 함부로 바꾸지 않음).
+    """
+    cps = list(env.agent.navigation.checkpoints)
+    pairs = set(zip(cps, cps[1:]))
+    net = env.current_map.road_network
+    if any(lane_covers(ln, x, y, heading) for a, b in pairs for ln in net.graph.get(a, {}).get(b, [])):
+        return True
+    for _, idx in net.get_closest_lane_index((x, y), return_all=True)[:8]:
+        if lane_covers(net.get_lane(idx), x, y, heading, margin=3.0, max_angle=math.pi / 2):
+            return tuple(idx[:2]) in pairs
+    return True
 
 
 def run_mapcheck(split: str, seeds=None) -> dict:

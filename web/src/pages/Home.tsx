@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import limitations from '../content/ko/limitations.md?raw'
-import { clipCaption, DRIVER_ORDER, latestGroup, latestRealGroup, pct, pp, SPLIT_LABEL } from '../data/labels'
+import { clipCaption, DRIVER_ORDER, E2E, latestGroup, latestRealGroup, modularVsE2E, pct, pp, SPLIT_LABEL, TEACHER } from '../data/labels'
 import { dataBase, loadEpisode, loadIndex, loadMap, loadScorecard } from '../data/load'
 import type { IndexJson, ScoreGroup, ScorecardJson } from '../data/types'
 import { type Async, useData } from '../data/useData'
@@ -78,6 +79,21 @@ function KeyNumbers({ sc, labels }: { sc: ScorecardJson; labels: Record<string, 
   )
 }
 
+/** 모듈형(규칙 기반 v2, 선생님) vs 카메라 E2E(학생) — 같은 분할의 경로 완주율 한 줄 */
+function ModularVsE2ELine({ sc, labels }: { sc: ScorecardJson; labels: Record<string, string> }) {
+  const c = modularVsE2E(sc)
+  if (!c) return null
+  const v2 = labels[TEACHER] ?? TEACHER
+  const e2e = labels[E2E] ?? E2E
+  return (
+    <p className="note vs-line" data-testid="modular-vs-e2e">
+      <b>모듈형 vs E2E</b> · {SPLIT_LABEL[c.split]} 경로 완주율 {v2} vs {e2e}: 합성 장면 {pct(c.pg.v2)} vs {pct(c.pg.e2e)}
+      {c.real && ` · 실제 도로 장면 ${pct(c.real.v2)} vs ${pct(c.real.e2e)}`} — 카메라 + 경로 안내만 보는 학생을 v2가 가르친
+      teacher-student 증류(규칙 기반 teacher → 카메라 student) · <Link to="/scorecard">성적표</Link>
+    </p>
+  )
+}
+
 function Clips({ index }: { index: IndexJson }) {
   if (!index.clips.length) return null
   return (
@@ -149,6 +165,7 @@ export default function Home() {
       {state.status === 'ok' && (
         <>
           <KeyNumbers sc={state.data[1]} labels={Object.fromEntries(state.data[0].drivers.map((d) => [d.name, d.label]))} />
+          <ModularVsE2ELine sc={state.data[1]} labels={Object.fromEntries(state.data[0].drivers.map((d) => [d.name, d.label]))} />
           <Clips index={state.data[0]} />
         </>
       )}

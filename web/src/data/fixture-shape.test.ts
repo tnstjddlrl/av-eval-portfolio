@@ -31,6 +31,12 @@ test('index·scorecard·episode·map이 types.ts 모양과 맞는다', () => {
   expect(ep.frames.t.length).toBe(ep.frames.ego.length)
   expect(ep.meta.split).toBe('test')
 
+  // E2E 카메라 영상: {운전자: {장면: 경로}} — 시험용 장면만, 결과 파일과 같은 이름
+  expect(idx.camera).toEqual({ e2e: { [idx.hero_scene_id!]: `camera/e2e/${idx.hero_scene_id}.mp4` } })
+  expect(readFileSync(`${base}/${idx.camera!.e2e[idx.hero_scene_id!]}`).subarray(4, 8).toString()).toBe('ftyp')
+  const e2e = gz<EpisodeJson>(`episodes/e2e/${idx.hero_scene_id}.json.gz`)
+  expect(e2e.meta.model).toMatch(/@/)
+
   const map = gz<MapJson>(`maps/${idx.hero_scene_id}.json.gz`)
   expect(map.schema).toBe('avp.map/1')
   expect(['solid', 'broken', 'edge']).toContain(map.lines[0].kind)

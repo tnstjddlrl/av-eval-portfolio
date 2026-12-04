@@ -53,10 +53,11 @@ def test_build_site_data_layout(tmp_path):
     # 합성 실제 장면 1개(fixture-dev-real-00001, 전체 공개 모드)가 함께 들어 있다
     assert idx["hero_scene_id"] == "fixture-test-mid-00002" and len(idx["scenes"]) == 4
     assert {s["split"] for s in idx["scenes"]} == {"dev", "test"}
-    assert {d["name"] for d in idx["drivers"]} == {"reference", "v1", "v2", "human"}
+    assert {d["name"] for d in idx["drivers"]} == {"reference", "v1", "v2", "human", "e2e"}
     labels = {d["name"]: d["label"] for d in idx["drivers"]}
     assert labels["reference"] == "참고선 (MetaDrive 내장 IDM · 내 버전 아님)"
     assert labels["v1"] == "v1 차선 유지"
+    assert labels["e2e"] == "E2E 카메라 (학생)"
     crash = next(s for s in idx["scenes"] if s["scene_id"] == "fixture-dev-mid-00001")
     assert crash["results"]["v1"]["outcome"] == "crash_vehicle"
     assert (tmp_path / "site/episodes/v1/fixture-dev-mid-00001.json.gz").exists()
@@ -423,3 +424,60 @@ def test_publish_copies_live_recording(tmp_path):
     rec = read_gz_json(tmp_path / "site/live/recording.json.gz")
     assert rec["schema"] == "avp.live-recording/1"
     assert rec["entries"][0]["msg"]["type"] == "ready"
+
+
+def _testsrc(path, frames):
+    """웹·공개 묶음 시험용 영상(실제 카메라 아님): 160×96, 10fps, frames장."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=160x96:rate=10",
+                    "-frames:v", str(frames), "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)], check=True)
+
+
+def _add_e2e(data, sid, split, density, seed, n, video_frames):
+    from avp.fixtures import _episode, _road_map
+    from avp.frames import episode_to_json, map_to_json, write_gz_json
+
+    ep = _episode(sid, split, density, seed, "e2e", n, 1, "out_of_road", real=density == "real")
+    write_gz_json(episode_to_json(ep), data / "runs" / "e2e" / f"{sid}.json.gz")
+    if not (data / "maps" / f"{sid}.json.gz").exists():
+        write_gz_json(map_to_json(_road_map(40.0)), data / "maps" / f"{sid}.json.gz")
+    if video_frames:
+        _testsrc(data / "camera" / "e2e" / f"{sid}.mp4", video_frames)
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg 없음")
+def test_camera_videos_only_for_public_test_e2e_scenes(tmp_path):  # 작업 10: 시험용 E2E 장면의 카메라 영상만
+    data = _data_with_real(tmp_path)
+    _add_e2e(data, "fixture-test-mid-00002", "test", "mid", 2, 30, 29)  # 실음: 시험용 합성, 영상 = 행동 수(끝 프레임 제외)
+    _add_e2e(data, "fixture-dev-mid-00001", "dev", "mid", 1, 30, 29)  # 개발용 → 싣지 않음
+    _add_e2e(data, "test-real-00103", "test", "real", 103, 30, 29)  # 실제 시험용: 장면 재생을 공개할 때만
+    _add_e2e(data, "test-low-10007", "test", "low", 10007, 30, 12)  # 기록과 길이가 다른 영상(다른 실행) → 싣지 않음
+    site = tmp_path / "site"
+    build_site_data(data, site)
+    idx = json.loads((site / "index.json").read_text())
+    assert idx["camera"] == {"e2e": {"fixture-test-mid-00002": "camera/e2e/fixture-test-mid-00002.mp4"}}
+    assert [p.name for p in site.glob("camera/**/*.mp4")] == ["fixture-test-mid-00002.mp4"]
+    build_site_data(data, site, real_mode="test")
+    idx = json.loads((site / "index.json").read_text())
+    assert set(idx["camera"]["e2e"]) == {"fixture-test-mid-00002", "test-real-00103"}
+
+
+def test_no_camera_videos_means_empty_camera_map(tmp_path):
+    write_fixture_dataset(tmp_path / "fx")
+    data = as_data_dir(tmp_path / "fx", tmp_path / "data")
+    build_site_data(data, tmp_path / "site")
+    assert json.loads((tmp_path / "site/index.json").read_text())["camera"] == {}
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg 없음")
+def test_no_ffprobe_means_no_camera_videos(tmp_path, monkeypatch):  # 길이를 확인할 수 없으면 싣지 않는다(시간 맞춤이 핵심)
+    import avp.publish
+
+    write_fixture_dataset(tmp_path / "fx")
+    data = as_data_dir(tmp_path / "fx", tmp_path / "data")
+    _add_e2e(data, "fixture-test-mid-00002", "test", "mid", 2, 30, 29)
+    real_which = shutil.which
+    monkeypatch.setattr(avp.publish.shutil, "which", lambda name: None if name == "ffprobe" else real_which(name))
+    build_site_data(data, tmp_path / "site")
+    assert json.loads((tmp_path / "site/index.json").read_text())["camera"] == {}
+    assert not list((tmp_path / "site").glob("camera/**/*.mp4"))

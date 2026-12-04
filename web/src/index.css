@@ -79,6 +79,18 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .player { border: 2px solid var(--ink); background: var(--paper); }
 .scene { position: relative; aspect-ratio: 16 / 9; background: var(--map-bg); }
 .scene canvas { display: block; }
+/* E2E: 3D 화면 옆에 모델이 본 카메라 영상(좁은 화면에서는 아래로) */
+.scene-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 30%); }
+.scene-side { border-left: 2px solid var(--ink); background: var(--paper); padding: 8px; display: flex; flex-direction: column; justify-content: center; }
+.camera-video { margin: 0; }
+.camera-video video { display: block; width: 100%; aspect-ratio: 160 / 96; background: var(--ink); }
+.camera-video figcaption { font-size: 13px; margin-top: 4px; }
+.camera-error { aspect-ratio: 160 / 96; display: grid; place-items: center; text-align: center; padding: 8px; background: var(--map-bg); font-size: 13px; }
+@media (max-width: 640px) {
+  .scene-row { grid-template-columns: minmax(0, 1fr); }
+  .scene-side { border-left: 0; border-top: 2px solid var(--ink); }
+  .camera-video video, .camera-error { max-width: 320px; margin: 0 auto; }
+}
 .follow { position: absolute; right: 8px; top: 8px; background: var(--ink); color: var(--paper); border: 0; padding: 4px 10px; }
 .webgl-fallback { display: grid; place-items: center; height: 100%; color: var(--paper); padding: 16px; text-align: center; }
 .timeline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 12px; border-top: 2px solid var(--ink); }

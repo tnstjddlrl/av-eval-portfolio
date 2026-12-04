@@ -45,24 +45,26 @@ def _episode(scene_id, split, density, seed, driver, n, n_others, outcome, real:
         plan = None if driver == "reference" else tuple((x + j, y) for j in range(20))
         frames.append(Frame(t=t, ego=ego, others=others, plan=plan))
     rc = 1.0 if outcome == "arrived" else 0.05
-    act = None if driver == "reference" else [1.0] * n
+    act = None if driver == "reference" else [28.0 if driver == "e2e" else 1.0] * n
     meta = EpisodeMeta(scene_id=scene_id, split=split, density=density, seed=seed, driver=driver,
                        driver_version=DRIVER_VERSION[driver], dt=DT,
                        metadrive_version="0.4.3", code_commit="fixture",
-                       location="singapore-onenorth" if real else None, source_scene="fixture-scene" if real else None)
+                       location="singapore-onenorth" if real else None, source_scene="fixture-scene" if real else None,
+                       **({"model": "fixture-e2e.onnx@000000000000", "train_data": "fixture"} if driver == "e2e" else {}))
     failure = classify_failure(outcome, frames[-1].ego, frames[-1].others, None if real else "2X0_0_", 0.0, real=real)
     return Episode(meta=meta, frames=tuple(frames), outcome=outcome, metrics=episode_metrics(frames, rc, act, DT),
                    failure=failure)
 
 
-DRIVER_VERSION = {"reference": "metadrive-0.4.3-idm", "v1": "1.0.0", "v2": "1.0.0-dev", "human": "nuscenes-log"}
+DRIVER_VERSION = {"reference": "metadrive-0.4.3-idm", "v1": "1.0.0", "v2": "1.0.0-dev", "human": "nuscenes-log",
+                  "e2e": "1.0.0"}
 SCENES = [
     # (scene_id, split, density, seed, 프레임 수, 주변 차 수, {운전자: 결과}) — 결과가 없는 운전자는 그 장면을 돌리지 않음
     ("fixture-dev-low-00000", "dev", "low", 0, 120, 0, {"reference": "arrived", "v1": "arrived"}),  # v2 없음
     ("fixture-dev-mid-00001", "dev", "mid", 1, 2, 2,
      {"reference": "crash_vehicle", "v1": "crash_vehicle", "v2": "crash_vehicle"}),
     ("fixture-test-mid-00002", "test", "mid", 2, 150, 3,
-     {"reference": "arrived", "v1": "crash_vehicle", "v2": "arrived"}),
+     {"reference": "arrived", "v1": "crash_vehicle", "v2": "arrived", "e2e": "out_of_road"}),
 ]
 
 REAL_SCENES = [
@@ -103,6 +105,12 @@ def write_fixture_dataset(out_dir: Path) -> None:
             (data / "clips" / "clips.json").write_text(json.dumps(
                 [{"driver": "v2", "scene_id": "fixture-test-mid-00002", "reason": "대표 장면", "episode_sha256": sha}],
                 ensure_ascii=False))
+            # E2E 카메라 영상 자리(실제 카메라 아님): 160×96, 기록 150프레임 → 행동 149번 = 149장
+            cam = data / "camera" / "e2e" / "fixture-test-mid-00002.mp4"
+            cam.parent.mkdir(parents=True)
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=160x96:rate=10",
+                            "-frames:v", "149", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "35", str(cam)],
+                           check=True)
         from avp.ledger import connect, import_existing
 
         conn = connect(data / "ledger.sqlite")  # 원장 도입 전 결과처럼 재구성 → 묶음에 계보(lineage.json)가 생긴다

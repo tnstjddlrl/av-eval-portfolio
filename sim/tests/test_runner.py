@@ -153,3 +153,16 @@ def test_cli_rejects_real_mixed_with_densities():
     r = subprocess.run([sys.executable, "-m", "avp", "run", "--driver", "v1", "--split", "dev", "--density", "low,real"],
                        capture_output=True, text=True, cwd=SIM_DIR)
     assert r.returncode == 2 and "real은 다른 교통량과 함께 쓸 수 없습니다" in r.stderr
+
+
+@pytest.mark.metadrive
+def test_run_episode_marks_ending_off_route(md_env, monkeypatch):  # 작업 10: 끝 위치가 경로 밖이면 '경로 안내와 다른 길'
+    import avp.runner
+    from avp.failure import OFF_ROUTE
+
+    seen = []
+    monkeypatch.setattr(avp.runner, "ends_on_route", lambda env, x, y, h: seen.append((x, y, h)) or False)
+    ep, _ = run_episode(V1LaneKeep(), md_env("dev", "mid"), "dev", "mid", 3, horizon=5)
+    assert ep.outcome == "timeout" and ep.failure["kind"] == OFF_ROUTE
+    last = ep.frames[-1].ego
+    assert seen == [(last.x, last.y, last.heading)]

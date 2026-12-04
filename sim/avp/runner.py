@@ -14,7 +14,7 @@ from pathlib import Path
 from avp.drivers import DRIVERS
 from avp.drivers.base import Driver
 from avp.failure import classify_failure
-from avp.sim.mapcheck import blocked_route
+from avp.sim.mapcheck import blocked_route, ends_on_route
 from avp.frames import Episode, EpisodeMeta, MapGeometry, episode_to_json, map_to_json, read_gz_json, write_gz_json
 from avp.metrics import episode_metrics
 from avp.sim.env import DT, HORIZON, SPLIT_SEEDS, make_env, scene_id
@@ -70,10 +70,13 @@ def run_episode(driver: Driver, env, split: str, density: str, seed: int, *, res
         yaw_rate = dh / DT
     lane_index = None if real or getattr(env.agent, "lane", None) is None else env.agent.lane.index
     end_node = lane_index[1] if lane_index else None
+    # 끝 위치가 경로 밖 차선이면 '경로 안내와 다른 길'(자체 생성 지도만, 실패 장면만)
+    on_route = real or outcome == "arrived" or ends_on_route(env, last.ego.x, last.ego.y, last.ego.heading)
     failure = classify_failure(outcome, last.ego, last.others, end_node, yaw_rate,
                                end_segment=(lane_index[0], lane_index[1]) if lane_index else None, blocked=blocked,
                                real=real,
-                               ego_size=(float(env.agent.top_down_length), float(env.agent.top_down_width)) if real else None)
+                               ego_size=(float(env.agent.top_down_length), float(env.agent.top_down_width)) if real else None,
+                               on_route=on_route)
     metrics = episode_metrics(frames, route_completion(env), act_ms if driver.measures_act_time else None, DT)
     meta = EpisodeMeta(
         scene_id=real_scene_id(split, seed) if real else scene_id(split, density, seed), split=split, density=density,

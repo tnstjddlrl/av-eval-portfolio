@@ -117,3 +117,16 @@ def test_real_partner_is_the_touching_object_not_the_nearest_center():  # 최종
     assert f["kind"] == "뒤차 추돌(기록 재생 차량은 반응하지 않음)"
     # 크기를 주지 않으면(자체 생성 지도) 예전처럼 중심 거리 — 자체 생성 지도 결과를 바꾸지 않는다
     assert classify_failure("crash_vehicle", EGO, [beside, behind], "1S0_0_", 0.0)["kind"] == "측면 충돌"
+
+
+def test_ending_off_route_is_a_guidance_failure():  # 작업 10: E2E가 안내와 다른 갈래로 간 실패
+    from avp.failure import OFF_ROUTE, REAL_OFF_ROUTE
+
+    assert OFF_ROUTE == "경로 안내와 다른 길"
+    assert classify_failure("out_of_road", ego(), [], "3X1_0_", 0.3, on_route=False) == {"kind": OFF_ROUTE, "block": "X"}
+    assert classify_failure("crash_vehicle", ego(), [agent(3, 0)], "3X1_0_", 0.0, on_route=False)["kind"] == OFF_ROUTE
+    assert classify_failure("timeout", ego(v=0.0), [], "3X1_0_", 0.0, on_route=False)["kind"] == OFF_ROUTE
+    # 경로 위(기본값)면 기존 유형, 도착은 실패가 아님, 실제 장면은 기록 경로 규칙을 그대로 쓴다
+    assert classify_failure("out_of_road", ego(), [], "3X1_0_", 0.3)["kind"] == "곡선에서 실선 침범·이탈"
+    assert classify_failure("arrived", ego(), [], "3X1_0_", 0.0, on_route=False) is None
+    assert classify_failure("out_of_road", ego(), [], None, 0.0, real=True, on_route=False)["kind"] == REAL_OFF_ROUTE
