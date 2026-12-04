@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import aiDisclosure from '../content/ko/ai-disclosure.md?raw'
+import cameraE2E from '../content/ko/camera-e2e.md?raw'
 import evaluation from '../content/ko/evaluation-method.md?raw'
 import failureAgent from '../content/ko/failure-agent.md?raw'
 import limitations from '../content/ko/limitations.md?raw'
@@ -25,6 +26,7 @@ const SECTIONS: { id: string; title: string; body: ReactNode }[] = [
   { id: 'live-monitoring', title: '다중 실행 관제와 명령 채널', body: <Markdown source={liveMonitoring} /> },
   { id: 'ledger', title: '실행·데이터 원장', body: <Markdown source={runLedger} /> },
   { id: 'failure-agent', title: '실패 분석 에이전트', body: <Markdown source={failureAgent} /> },
+  { id: 'camera-e2e', title: '카메라 E2E는 어떻게 만들었나', body: <Markdown source={cameraE2E} /> },
   { id: 'limitations', title: '알려진 한계', body: <Markdown source={limitations} /> },
   { id: 'ai-disclosure', title: 'AI 사용 공개', body: <Markdown source={aiDisclosure} /> },
   {
