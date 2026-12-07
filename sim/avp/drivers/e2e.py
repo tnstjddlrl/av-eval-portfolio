@@ -42,6 +42,9 @@ class E2EDriver:
         self.meta = json.loads(meta_path.read_text("utf-8"))
         self.version = self.meta["version"]
         sha = hashlib.sha256(model.read_bytes()).hexdigest()[:12]
+        if self.meta.get("sha12") != sha:  # 다른 모델의 기록이면 버전·학습 데이터 출처가 결과에 잘못 찍힌다
+            raise ValueError(f"모델 기록({meta_path.name})의 sha12({self.meta.get('sha12')})가 ONNX 파일({sha})과 짝이 "
+                             "맞지 않습니다 — 같은 내보내기에서 나온 파일인지 확인하세요")
         self.model_id = f"{model.name}@{sha}"
         self.student = OnnxStudent(model)
         self.frames: list[np.ndarray] = []

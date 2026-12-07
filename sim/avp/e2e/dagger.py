@@ -12,15 +12,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from avp.e2e.collect import TEST_REFUSED
+from avp.e2e.splits import REAL_TRAIN, REAL_VAL, TRAIN_SEEDS, VAL_SEEDS  # noqa: F401 — 다른 모듈이 여기서 가져다 씀
 from avp.sim.env import SPLIT_SEEDS
 
 BETAS = (0.5, 0.25, 0.0)  # 라운드 1~3: 선생님 행동을 섞는 비율
-TRAIN_SEEDS = range(0, 80)
-VAL_SEEDS = range(80, 100)
 ROUND_SEEDS = (range(0, 40), range(40, 80), range(0, 40))  # 라운드마다 학습 시드 40개 × 교통량 3 = 120장면
 DENSITIES = ("low", "mid", "high")
-REAL_TRAIN = slice(0, 103)
-REAL_VAL = slice(103, None)
 
 
 def episode_summary(eps: Sequence[dict]) -> dict:

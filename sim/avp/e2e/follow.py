@@ -13,6 +13,7 @@ from avp.control import accel_to_throttle, pure_pursuit, steer_to_action
 from avp.sim.extract import STEER_SIGN
 
 DT_WP = 0.5  # 웨이포인트 간격(초)
+MAX_WP_M = 200.0  # 3초 안의 점이 이보다 멀면 말이 안 되는 출력 — 촘촘히 잇기가 거리에 비례해 멈추지 않게
 
 
 @dataclass(frozen=True)
@@ -27,7 +28,7 @@ class FollowParams:
 
 
 def _degenerate(wp: np.ndarray) -> bool:
-    if not np.all(np.isfinite(wp)):
+    if not np.all(np.isfinite(wp)) or float(np.abs(wp).max()) > MAX_WP_M:
         return True
     if np.all(wp[:, 0] <= 0.5):  # 앞으로 가는 점이 없음
         return True
@@ -44,7 +45,7 @@ def _densify(path: np.ndarray, step: float = 1.0) -> np.ndarray:
 
 def follow_waypoints(wp_ego: np.ndarray, speed: float, max_steer_rad: float,
                      p: FollowParams = FollowParams()) -> tuple[float, float]:
-    """(MetaDrive 조향 −1..1, 가속·제동 −1..1). 퇴화한 출력(NaN·뒤쪽·제자리)이면 조향 0 + 최대 제동."""
+    """(MetaDrive 조향 −1..1, 가속·제동 −1..1). 퇴화한 출력(NaN·200m 밖·뒤쪽·제자리)이면 조향 0 + 최대 제동."""
     wp = np.asarray(wp_ego, dtype=float).reshape(-1, 2)
     if _degenerate(wp):
         return 0.0, accel_to_throttle(p.a_min)

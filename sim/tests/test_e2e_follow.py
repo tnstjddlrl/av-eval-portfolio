@@ -48,3 +48,13 @@ def test_follow_degenerate_waypoints_brakes(wp, speed):  # Review Focus 3
 def test_params_default_match_v1_lookahead():
     p = FollowParams()
     assert (p.k_lookahead, p.min_lookahead) == (0.8, 5.0)
+
+
+def test_huge_outputs_brake_without_hanging():  # 최종 검토 Minor 1: 촘촘히 잇기가 거리에 비례해 멈춤
+    import time
+
+    wp = _line(5.0) * 1e5  # 끝점 약 1,500km — 유한하지만 말이 안 되는 출력
+    t0 = time.perf_counter()
+    steer, thr = follow_waypoints(wp, 5.0, MAX_STEER)
+    assert time.perf_counter() - t0 < 0.2
+    assert steer == 0.0 and thr < 0

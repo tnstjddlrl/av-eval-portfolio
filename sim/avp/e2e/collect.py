@@ -6,8 +6,10 @@
 """
 from __future__ import annotations
 
+import json
 import math
 import multiprocessing
+import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -16,11 +18,15 @@ import numpy as np
 from avp.e2e.commands import command_at
 from avp.e2e.follow import follow_waypoints
 from avp.e2e.labels import teacher_waypoints
-from avp.e2e.shards import is_valid_shard, write_shard
+from avp.e2e.rules import CURRENT as CURRENT_RULES
+from avp.e2e.shards import read_shard, write_shard
+from avp.e2e.splits import REAL_TRAIN, REAL_VAL, VAL_SEEDS
 from avp.sim.env import HORIZON, SPLIT_SEEDS, scene_id
 from avp.sim.extract import max_steer_rad
 
 TEST_REFUSED = "시험용 세트는 E2E 수집·학습에 쓰지 않습니다(개발용만)"
+VAL_REFUSED = "검증 장면(합성 시드 80~99, 실제 장면 개발용 목록 104번째부터)은 수집하지 않습니다 — 라운드 고르기에만 씁니다"
+SETTING_KEYS = ("tag", "every", "noise", "beta", "student", "rules")  # 이어받을 때 같아야 하는 데이터 파일 meta
 OU_TAU = 1.0  # 잡음 상관 시간(초)
 
 Student = Callable[[np.ndarray, float, int], np.ndarray]  # (이미지, 속도, 안내 신호) → 웨이포인트(6,2)
@@ -63,6 +69,38 @@ def collect_episode(env, rig, teacher, *, every: int = 2, steer_noise: float = 0
 def _check_dev(split: str, seeds: Sequence[int] = ()) -> None:
     if split != "dev" or any(s not in SPLIT_SEEDS["dev"] for s in seeds):
         raise ValueError(TEST_REFUSED)
+    if any(s in VAL_SEEDS for s in seeds):
+        raise ValueError(VAL_REFUSED)
+
+
+def _check_real_entries(entries: Sequence[dict], db: Path) -> None:
+    """실제 장면은 db 옆 장면 목록(scenes.json)이 개발용이고, 장면이 그 목록의 학습 범위에 있을 때만 모은다."""
+    listing_path = Path(db).parent / "scenes.json"
+    if not listing_path.exists():
+        raise ValueError(f"실제 장면 목록({listing_path.name})이 db 옆에 없어 개발용인지 확인할 수 없습니다")
+    listing = json.loads(listing_path.read_text("utf-8"))
+    if listing.get("split") != "dev":
+        raise ValueError(TEST_REFUSED)
+    included = [e for e in listing.get("scenes", []) if e.get("included")]
+    train = {(e["number"], e["name"]) for e in included[REAL_TRAIN]}
+    val = {(e["number"], e["name"]) for e in included[REAL_VAL]}
+    for e in entries:
+        key = (e["number"], e["name"])
+        if key in val:
+            raise ValueError(VAL_REFUSED)
+        if key not in train:
+            raise ValueError(f"개발용 목록의 학습 범위에 없는 장면입니다: {e['number']}")
+
+
+def _settings(tag: str, every: int, noise: float, beta: float, student_path: str | None, rules: int) -> dict:
+    return {"tag": tag, "every": every, "noise": noise, "beta": beta,
+            "student": Path(student_path).name if student_path else None, "rules": rules}
+
+
+def _code_commit() -> str:
+    from avp.runner import code_version
+
+    return code_version()
 
 
 def _job(job: tuple) -> str:
@@ -71,7 +109,7 @@ def _job(job: tuple) -> str:
     from avp.runner import code_version
     from avp.sim.camera import CameraRig, camera_env_config
 
-    kind, spec, out_dir, tag, every, noise, beta, student_path, seed = job
+    kind, spec, out_dir, tag, every, noise, beta, student_path, seed, rules = job
     teacher = DRIVERS["v2"]()
     student = None
     if student_path:
@@ -99,10 +137,8 @@ def _job(job: tuple) -> str:
     finally:
         env.close()
     path = Path(out_dir) / f"{sid}-{tag}.npz"
-    write_shard(path, rows, {"scene_id": sid, "split": "dev", "tag": tag, "teacher": f"{teacher.name} {teacher.version}",
-                             "every": every, "noise": noise, "beta": beta,
-                             "student": Path(student_path).name if student_path else None,
-                             "code_commit": code_version()})
+    write_shard(path, rows, {"scene_id": sid, "split": "dev", "teacher": f"{teacher.name} {teacher.version}",
+                             **_settings(tag, every, noise, beta, student_path, rules), "code_commit": code_version()})
     return str(path)
 
 
@@ -114,32 +150,59 @@ def _pool_map(jobs: list[tuple], workers: int) -> list[str]:
         return sorted(pool.map(_job, jobs, chunksize=1))
 
 
+def _valid_meta(path: Path) -> dict | None:
+    try:
+        return read_shard(path)[1]
+    except Exception:  # noqa: BLE001 — 없거나 깨진 파일
+        return None
+
+
 def _run_jobs(jobs: list[tuple], sids: list[str], out_dir: Path, tag: str, workers: int, resume: bool) -> list[str]:
-    """resume이면 이미 온전한 파일이 있는 장면은 건너뛴다(긴 수집을 끊긴 데서 이어서)."""
+    """resume이면 이미 온전한 파일이 있는 장면은 건너뛴다(긴 수집을 끊긴 데서 이어서).
+
+    이어받는 파일은 수집 설정(SETTING_KEYS)이 같아야 한다 — 다르면 한 묶음에 다른 데이터가 조용히 섞이므로 거부.
+    코드 커밋만 다르면 경고하고 이어받는다(수집 도중 고친 코드가 데이터에 영향을 주는지는 사람이 판단)."""
     done = [str(Path(out_dir) / f"{sid}-{tag}.npz") for sid in sids]
-    todo = [j for j, p in zip(jobs, done) if not (resume and is_valid_shard(Path(p)))]
-    kept = [p for p in done if resume and is_valid_shard(Path(p))]
+    todo, kept, other_commits = [], [], set()
+    commit = _code_commit() if resume else None
+    for j, p in zip(jobs, done):
+        meta = _valid_meta(Path(p)) if resume else None
+        if meta is None:
+            todo.append(j)
+            continue
+        want = _settings(*j[3:8], j[9])
+        diff = [f"{k}={meta.get(k)!r}(지금 {want[k]!r})" for k in SETTING_KEYS if meta.get(k) != want[k]]
+        if diff:
+            raise ValueError(f"이어받기 불가: {Path(p).name}의 수집 설정이 다릅니다 — {', '.join(diff)}. "
+                             "다른 폴더에 모으거나 그 파일을 지우세요")
+        if meta.get("code_commit") != commit:
+            other_commits.add(str(meta.get("code_commit")))
+        kept.append(p)
+    if other_commits:
+        print(f"경고: 이어받는 파일 중 다른 커밋({', '.join(sorted(other_commits))})에서 만든 것이 있습니다(지금 {commit})",
+              file=sys.stderr)
     return sorted(kept + _pool_map(todo, workers))
 
 
 def collect(split: str, seeds: Sequence[int], densities: Sequence[str], out_dir: Path, *, tag: str, every: int = 2,
             noise: float = 0.0, beta: float = 1.0, student_model: Path | None = None, workers: int = 4,
-            seed: int = 0, resume: bool = False) -> list[str]:
+            seed: int = 0, resume: bool = False, rules: int = CURRENT_RULES) -> list[str]:
     """합성 개발용 장면들(시드 × 교통량)을 모은다."""
     _check_dev(split, seeds)
     jobs = [("pg", (d, s), str(out_dir), tag, every, noise, beta, str(student_model) if student_model else None,
-             seed * 100_003 + i) for i, (d, s) in enumerate((d, s) for d in densities for s in seeds)]
+             seed * 100_003 + i, rules) for i, (d, s) in enumerate((d, s) for d in densities for s in seeds)]
     sids = [scene_id("dev", d, s) for d in densities for s in seeds]
     return _run_jobs(jobs, sids, out_dir, tag, workers, resume)
 
 
 def collect_real(split: str, entries: Sequence[dict], db: Path, out_dir: Path, *, tag: str, every: int = 2,
                  noise: float = 0.0, beta: float = 1.0, student_model: Path | None = None, workers: int = 4,
-                 seed: int = 0, resume: bool = False) -> list[str]:
-    """실제 장면(nuScenes 변환 DB) 개발용 entries를 모은다."""
+                 seed: int = 0, resume: bool = False, rules: int = CURRENT_RULES) -> list[str]:
+    """실제 장면(nuScenes 변환 DB) 개발용 entries를 모은다 — db 옆 목록이 개발용이고 학습 범위의 장면만."""
     _check_dev(split)
+    _check_real_entries(entries, db)
     jobs = [("real", (str(db), e), str(out_dir), tag, every, noise, beta, str(student_model) if student_model else None,
-             seed * 100_003 + i) for i, e in enumerate(entries)]
+             seed * 100_003 + i, rules) for i, e in enumerate(entries)]
     from avp.sim.real import real_scene_id
 
     return _run_jobs(jobs, [real_scene_id("dev", e["number"]) for e in entries], out_dir, tag, workers, resume)

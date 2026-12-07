@@ -96,3 +96,19 @@ def test_onnx_has_no_local_paths_or_debug_metadata(tmp_path):  # 모델 파일�
     m = onnx.load(str(out))
     assert all(len(n.metadata_props) == 0 for n in m.graph.node)
     assert len(m.graph.metadata_props) == 0
+
+
+def test_driver_refuses_mismatched_model_record(tmp_path):  # 최종 검토 Minor 5: 다른 모델의 기록이 결과에 찍히지 않게
+    from avp.drivers.e2e import E2EDriver
+    from avp.e2e.export import export_onnx
+
+    onnx = tmp_path / "e2e-t.onnx"
+    export_onnx(_model_pt(tmp_path), onnx, version="1.0.0-dev", latency_runs=5)
+    assert E2EDriver(onnx).model_id.startswith("e2e-t.onnx@")
+    meta = json.loads(onnx.with_suffix(".json").read_text("utf-8"))
+    onnx.with_suffix(".json").write_text(json.dumps({**meta, "sha12": "000000000000"}), "utf-8")
+    with pytest.raises(ValueError, match="짝"):
+        E2EDriver(onnx)
+    onnx.with_suffix(".json").write_text(json.dumps({k: v for k, v in meta.items() if k != "sha12"}), "utf-8")
+    with pytest.raises(ValueError, match="짝"):
+        E2EDriver(onnx)
