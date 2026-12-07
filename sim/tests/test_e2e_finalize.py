@@ -31,7 +31,13 @@ def test_finalize_copies_the_picked_round_and_records_selection(tmp_path):
     d = _dagger_dir(tmp_path)
     models = tmp_path / "models"
     act = {"mean": 9.0, "p95_max": 20.0, "episodes": 3, "note": "가짜"}
-    meta = finalize(d, "1.1.0", models, act_fn=lambda onnx: act)
+
+    def act_fn(onnx):  # 진짜 측정은 E2EDriver를 만든다 → 옆에 sha가 맞는 기록(json)이 있어야 한다(연기 시험에서 찾음)
+        rec = json.loads(onnx.with_suffix(".json").read_text())
+        assert rec["sha12"] == hashlib.sha256(onnx.read_bytes()).hexdigest()[:12]
+        return act
+
+    meta = finalize(d, "1.1.0", models, act_fn=act_fn)
     assert meta["version"] == "1.1.0" and meta["selected"]["round"] == 1 and meta["act_ms"] == act
     assert meta["selected"]["val"]["all"]["route_completion"] == 0.52 and "완주율" in meta["selected"]["rule"]
     assert (models / "e2e-1.1.0.onnx").read_bytes() == b"model 1"
@@ -47,3 +53,14 @@ def test_finalize_refuses_a_round_whose_file_changed(tmp_path):
     (d / "e2e-r1.onnx").write_bytes(b"retrained")  # 기록 뒤 다시 만든 파일
     with pytest.raises(ValueError, match="sha"):
         finalize(d, "1.1.0", tmp_path / "models", act_fn=lambda onnx: {})
+
+
+def test_finalize_leaves_nothing_when_measurement_fails(tmp_path):  # 실패 뒤 다시 돌릴 때 '이미 확정'에 막히지 않게
+    d = _dagger_dir(tmp_path)
+
+    def boom(onnx):
+        raise RuntimeError("측정 실패")
+
+    with pytest.raises(RuntimeError):
+        finalize(d, "1.1.0", tmp_path / "models", act_fn=boom)
+    assert not list((tmp_path / "models").glob("e2e-1.1.0*")) if (tmp_path / "models").exists() else True
