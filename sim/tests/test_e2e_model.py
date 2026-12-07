@@ -1,7 +1,8 @@
 """E2E 모델과 학습 (CPU, 작은 합성 데이터 — MetaDrive 불필요)."""
 import numpy as np
 import pytest
-import torch
+
+torch = pytest.importorskip("torch")  # 학습 의존성 그룹(train) — `uv sync --no-group train`이면 건너뜀
 
 from avp.e2e.model import E2ENet, param_count
 from avp.e2e.shards import write_shard

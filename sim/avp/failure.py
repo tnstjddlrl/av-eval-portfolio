@@ -94,8 +94,9 @@ def classify_failure(outcome: Outcome, ego: Ego, others: Sequence[Agent], end_no
     충돌 상대는 결과 종류에 맞는 물체 중 가장 가까운 것(차량 충돌 → 차량, 물체 충돌 → 차량이 아닌 것).
     ego_size(내 차 길이, 폭)를 주면 "가장 가까운"을 외곽 간격으로 잰다 — 실제 장면처럼 옆 차로의 차 중심이 더 가까워도
     실제로 닿은 것은 뒤차인 경우를 구분하려고(최종 검토 Important 1). 자체 생성 지도는 주지 않는다(분류 규칙 그대로).
-    on_route=False(자체 생성 지도, 끝 위치가 경로 밖 차선 — avp.sim.mapcheck.ends_on_route)면 결과 종류와 상관없이
-    '경로 안내와 다른 길'이다. 실제 장면은 기록 경로 규칙(REAL_OFF_ROUTE)을 쓰므로 보지 않는다.
+    on_route=False(자체 생성 지도, 끝 위치가 경로 밖 차선 — avp.sim.mapcheck.ends_on_route)면 충돌이 아닌 실패는
+    '경로 안내와 다른 길'이다. 충돌은 충돌 유형 그대로(무엇과 부딪혔는지가 실패의 내용). 실제 장면은 기록 경로 규칙
+    (REAL_OFF_ROUTE)을 쓰므로 보지 않는다. 실행기는 안내 신호를 받는 운전자(e2e)만 on_route를 판정한다.
     """
     if outcome == "arrived":
         return None
@@ -103,7 +104,7 @@ def classify_failure(outcome: Outcome, ego: Ego, others: Sequence[Agent], end_no
         for seg in blocked:
             if end_segment == tuple(seg) or end_segment[1] == seg[0]:
                 return {"kind": MAP_BLOCKED, "block": block_type(seg[1])}
-    if not real and not on_route:
+    if not real and not on_route and outcome not in ("crash_vehicle", "crash_object"):
         return {"kind": OFF_ROUTE, "block": block_type(end_node)}
     block = None if real else block_type(end_node)
     if outcome == "crash_vehicle":

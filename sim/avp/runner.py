@@ -70,8 +70,10 @@ def run_episode(driver: Driver, env, split: str, density: str, seed: int, *, res
         yaw_rate = dh / DT
     lane_index = None if real or getattr(env.agent, "lane", None) is None else env.agent.lane.index
     end_node = lane_index[1] if lane_index else None
-    # 끝 위치가 경로 밖 차선이면 '경로 안내와 다른 길'(자체 생성 지도만, 실패 장면만)
-    on_route = real or outcome == "arrived" or ends_on_route(env, last.ego.x, last.ego.y, last.ego.heading)
+    # 끝 위치가 경로 밖 차선이면 '경로 안내와 다른 길'(자체 생성 지도만, 실패 장면만, 안내 신호를 받아 길을 고르는 운전자만 —
+    # v1·v2·참고선은 경로를 직접 따라가므로 갈래를 고르지 않는다)
+    on_route = (real or outcome == "arrived" or not getattr(driver, "follows_route_commands", False)
+                or ends_on_route(env, last.ego.x, last.ego.y, last.ego.heading))
     failure = classify_failure(outcome, last.ego, last.others, end_node, yaw_rate,
                                end_segment=(lane_index[0], lane_index[1]) if lane_index else None, blocked=blocked,
                                real=real,

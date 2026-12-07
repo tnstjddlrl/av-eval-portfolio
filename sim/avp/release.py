@@ -74,6 +74,10 @@ def _camera_problems(site: Path) -> list[str]:
     sizes = {p: p.stat().st_size for p in videos}
     problems = [f"카메라 영상이 1MB를 넘음: {p.relative_to(site).as_posix()} ({n / 1e6:.2f}MB)"
                 for p, n in sizes.items() if n > MAX_VIDEO_BYTES]
+    dev = [p.relative_to(site).as_posix() for p in videos if p.name.startswith("dev-")]
+    if dev:  # 재생 공개 범위는 시험용 장면만(nuScenes 약관 기록, 결정 기록 0014) — publish는 만들지 않지만 안전장치로
+        problems.append(f"개발용 장면 카메라 영상이 공개 묶음에 있음({len(dev)}개): {', '.join(dev[:3])}"
+                        f"{' 등' if len(dev) > 3 else ''} — 시험용 장면만 공개")
     total = sum(sizes.values())
     if total > MAX_VIDEO_TOTAL:
         problems.append(f"카메라 영상 합계가 60MB를 넘음: {total / 1e6:.1f}MB ({len(videos)}개)")

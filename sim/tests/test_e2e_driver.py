@@ -5,7 +5,8 @@ import subprocess
 
 import numpy as np
 import pytest
-import torch
+
+torch = pytest.importorskip("torch")  # 학습 의존성 그룹(train) — `uv sync --no-group train`이면 건너뜀
 
 pytestmark = pytest.mark.render
 

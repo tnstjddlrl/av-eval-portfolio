@@ -33,6 +33,12 @@ export const pct = (v: number, d = 1) => `${(v * 100).toFixed(d)}%`
 export const isFailure = (o: Outcome) => o !== 'arrived'
 
 
+/** 성적표 E2E 설명 끝에 붙일 ONNX 추론만의 지연 — 모델 기록(publish가 sha를 대조해 실은 값)이 없으면 빈 문자열 */
+export function e2eOnnxNote(drivers: { name: string; onnx_p50_ms?: number }[]): string {
+  const p50 = drivers.find((d) => d.name === E2E)?.onnx_p50_ms
+  return p50 == null ? '' : `ONNX 추론만(CPU 스레드 1개)은 p50 ${p50.toFixed(2)}ms입니다.`
+}
+
 /** 대표 장면·첫 화면 숫자의 기준이 되는 최신 내 버전 (sim/avp/publish.py LATEST와 같음) */
 export const LATEST = 'v2'
 /** 카메라 E2E(학생)와 그 선생님 */

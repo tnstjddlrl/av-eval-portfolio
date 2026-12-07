@@ -28,13 +28,19 @@ export function CameraVideo({ src, t, playing, rate, onError }: Props) {
     clock.current = { t, playing, rate } // 아래 효과들보다 먼저 돈다(선언 순서)
   })
 
+  /** 재생기 시각이 영상 끝을 넘었나 — 끝난 영상에 play()를 부르면 브라우저가 0초로 되감아 첫 프레임이 깜박인다 */
+  const pastEnd = (v: HTMLVideoElement) => {
+    const end = Number.isFinite(v.duration) ? v.duration : Infinity
+    return clock.current.t >= end - SYNC_TOLERANCE_S
+  }
+
   /** 영상 끝을 넘는 시각(비교 운전자가 더 오래 달린 경우)은 끝에 둔다 — 매 프레임 되감지 않게 */
   const sync = (v: HTMLVideoElement) => {
     const end = Number.isFinite(v.duration) ? v.duration : Infinity
     const target = Math.min(clock.current.t, end)
     if (Math.abs(v.currentTime - target) > SYNC_TOLERANCE_S) v.currentTime = target
     // 영상이 끝나 멈춘 뒤 재생기가 되감으면 다시 재생
-    if (clock.current.playing && v.paused && target < end - SYNC_TOLERANCE_S) play(v)
+    if (clock.current.playing && v.paused && !pastEnd(v)) play(v)
   }
 
   useEffect(() => {
@@ -45,7 +51,7 @@ export function CameraVideo({ src, t, playing, rate, onError }: Props) {
     const v = ref.current
     if (!v || failed) return
     v.playbackRate = rate
-    if (playing) play(v)
+    if (playing && !pastEnd(v)) play(v)
     else v.pause()
   }, [playing, rate, failed])
 
@@ -70,7 +76,7 @@ export function CameraVideo({ src, t, playing, rate, onError }: Props) {
           const v = e.currentTarget
           v.playbackRate = clock.current.rate
           sync(v)
-          if (clock.current.playing) play(v)
+          if (clock.current.playing && !pastEnd(v)) play(v)
         }}
         onError={() => {
           setFailedSrc(src)

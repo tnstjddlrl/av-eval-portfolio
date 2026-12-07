@@ -8,10 +8,7 @@ dependencies = [
     "fastapi==0.165.0",
     "metadrive-simulator==0.4.3",
     "numpy==2.4.6",
-    "onnx==1.23.2",
     "onnxruntime==1.32.0",
-    "onnxscript==0.7.2",
-    "torch==2.15.0",
     "uvicorn[standard]==0.55.0",
 ]
 
@@ -20,6 +17,15 @@ dev = [
     "httpx==0.29.0",
     "pytest",
 ]
+# E2E 학습·ONNX 내보내기에만 필요(수 GB). 운전·평가(onnxruntime)에는 필요 없다 — `uv sync --no-group train`으로 뺄 수 있다.
+train = [
+    "onnx==1.23.2",
+    "onnxscript==0.7.2",
+    "torch==2.15.0",
+]
+
+[tool.uv]
+default-groups = ["dev", "train"]
 
 [build-system]
 requires = ["hatchling"]

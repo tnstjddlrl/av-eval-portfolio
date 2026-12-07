@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { DRIVER_LEGEND, DRIVER_ORDER, latestGroup, latestRealGroup, modularVsE2E, shortLabel } from './labels'
+import { DRIVER_LEGEND, DRIVER_ORDER, latestGroup, latestRealGroup, modularVsE2E, shortLabel, e2eOnnxNote } from './labels'
 import type { ScoreGroup, ScorecardJson } from './types'
 
 const g = (driver: string, split: 'dev' | 'test', density: ScoreGroup['density']): ScoreGroup =>
@@ -49,4 +49,12 @@ test('E2E는 첫 화면 숫자(최신 모듈형 버전)를 대신하지 않고, 
   expect(latestGroup({ groups: [g('e2e', 'test', 'all')], improvements: [] })).toBeUndefined()
   expect(DRIVER_ORDER.slice(0, 2)).toEqual(['v2', 'e2e'])
   expect(DRIVER_LEGEND).toContain('E2E 카메라')
+})
+
+test('성적표 E2E 설명에 ONNX 추론만의 지연(모델 기록 p50)을 붙인다 — 기록이 없으면 붙이지 않는다', () => {
+  const base = [{ name: 'v2', version: '1.0.0', label: 'v2' }]
+  expect(e2eOnnxNote([...base, { name: 'e2e', version: '1.1.0', label: 'E2E', onnx_p50_ms: 0.919 }]))
+    .toBe('ONNX 추론만(CPU 스레드 1개)은 p50 0.92ms입니다.')
+  expect(e2eOnnxNote([...base, { name: 'e2e', version: '1.1.0', label: 'E2E' }])).toBe('')
+  expect(e2eOnnxNote(base)).toBe('')
 })

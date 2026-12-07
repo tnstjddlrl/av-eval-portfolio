@@ -389,6 +389,9 @@ test('성적표에 E2E 행과 계산 시간, 계산 시간 설명', async ({ pag
   await expect(row).toBeVisible()
   await expect(row.locator('td').last()).toHaveText(/^\d+\.\d{2} /)
   await expect(page.getByTestId('e2e-latency-note')).toContainText('렌더링')
+  const index = await (await page.request.get('/data/index.json')).json()
+  const p50 = index.drivers.find((d: { name: string }) => d.name === 'e2e')?.onnx_p50_ms
+  if (p50 != null) await expect(page.getByTestId('e2e-latency-note')).toContainText(`ONNX 추론만(CPU 스레드 1개)은 p50 ${p50.toFixed(2)}ms`)
 })
 
 test('첫 화면: 모듈형 vs E2E 한 줄', async ({ page }) => {

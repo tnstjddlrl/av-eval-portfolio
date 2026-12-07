@@ -120,7 +120,11 @@ def write_fixture_dataset(out_dir: Path) -> None:
             conn.close()
         _fixture_analysis(data)
         _fixture_live(data)
-        build_site_data(data, Path(out_dir), real_mode="full")  # 웹 테스트가 실제 장면 재생 화면도 확인하도록
+        models = data / "models"  # 픽스처 모델 기록 — 성적표의 ONNX 추론 지연 문구를 웹 시험이 보게
+        models.mkdir()
+        (models / "fixture-e2e.json").write_text(json.dumps({"sha12": "000000000000", "latency_ms": {"p50": 0.9}}),
+                                                 "utf-8")
+        build_site_data(data, Path(out_dir), real_mode="full", models_dir=models)  # 웹 테스트가 실제 장면 재생 화면도 확인하도록
 
 
 def _fixture_analysis(data: Path) -> None:

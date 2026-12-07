@@ -14,7 +14,10 @@ test('index·scorecard·episode·map이 types.ts 모양과 맞는다', () => {
   expect(Object.keys(s).sort()).toEqual(['density', 'map_blocked', 'results', 'scene_id', 'seed', 'split'])
   expect(Object.keys(s.results.v1).sort()).toEqual(['duration_s', 'failure', 'outcome', 'route_completion'])
   expect(idx.drivers.length).toBeGreaterThanOrEqual(2)
-  expect(idx.drivers.every((d) => Object.keys(d).sort().join() === 'label,name,version')).toBe(true)
+  // 모델로 도는 운전자(e2e)만 model·onnx_p50_ms가 더 있다(성적표 ONNX 추론 지연)
+  for (const d of idx.drivers) {
+    expect(Object.keys(d).sort().join()).toBe(d.name === 'e2e' ? 'label,model,name,onnx_p50_ms,version' : 'label,name,version')
+  }
 
   const sc = JSON.parse(readFileSync(`${base}/scorecard.json`, 'utf8')) as ScorecardJson
   const g = sc.groups.find((x) => x.density === 'all')!

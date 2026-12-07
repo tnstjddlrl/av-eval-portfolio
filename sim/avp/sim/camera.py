@@ -69,9 +69,31 @@ def _limit_semantic_map() -> None:
     TerrainProperty.get_semantic_map_pixel_per_meter = classmethod(lambda cls: SEMANTIC_PPM)
 
 
+class AssetsMissing(ValueError):
+    """MetaDrive 화면 자산(텍스처·셰이더 등, 패키지와 따로 받음)이 없거나 버전이 다름."""
+
+
+ASSETS_HINT = ("MetaDrive 화면 자산(assets)이 없거나 버전이 다릅니다 — sim 폴더에서 "
+               "`uv run python -m metadrive.pull_asset`으로 받으세요(카메라 운전자·영상에 필요)")
+
+
+def check_assets() -> None:
+    """화면을 그리기 전에 자산을 확인한다 — 없으면 셰이더 FileNotFoundError만 남아 원인을 알기 어렵다."""
+    from metadrive.engine.asset_loader import AssetLoader
+
+    try:
+        stale = AssetLoader.should_update_asset()
+    except Exception:  # noqa: BLE001 — 버전 파일조차 없음
+        stale = True
+    if stale:
+        raise AssetsMissing(ASSETS_HINT)
+
+
 def camera_env_config() -> dict:
     """카메라를 쓰는 운전자의 MetaDrive 설정 (make_env / make_real_env의 extra_config)."""
     from metadrive.obs.state_obs import LidarStateObservation
+
+    check_assets()
 
     from avp.sim.mac_render import apply_mac_render_patch
 

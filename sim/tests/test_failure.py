@@ -124,7 +124,8 @@ def test_ending_off_route_is_a_guidance_failure():  # 작업 10: E2E가 안내�
 
     assert OFF_ROUTE == "경로 안내와 다른 길"
     assert classify_failure("out_of_road", ego(), [], "3X1_0_", 0.3, on_route=False) == {"kind": OFF_ROUTE, "block": "X"}
-    assert classify_failure("crash_vehicle", ego(), [agent(3, 0)], "3X1_0_", 0.0, on_route=False)["kind"] == OFF_ROUTE
+    # 충돌로 끝난 장면은 충돌 유형 그대로(최종 검토 Minor 4) — 어디서 부딪혔는지보다 무엇과 부딪혔는지가 실패의 내용
+    assert classify_failure("crash_vehicle", ego(), [agent(3, 0)], "3X1_0_", 0.0, on_route=False)["kind"] == "앞차 추돌"
     assert classify_failure("timeout", ego(v=0.0), [], "3X1_0_", 0.0, on_route=False)["kind"] == OFF_ROUTE
     # 경로 위(기본값)면 기존 유형, 도착은 실패가 아님, 실제 장면은 기록 경로 규칙을 그대로 쓴다
     assert classify_failure("out_of_road", ego(), [], "3X1_0_", 0.3)["kind"] == "곡선에서 실선 침범·이탈"

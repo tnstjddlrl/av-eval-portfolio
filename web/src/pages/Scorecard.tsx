@@ -1,4 +1,4 @@
-import { DENSITY_LABEL, DRIVER_LEGEND, DRIVER_ORDER, E2E, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD, REAL_TIMEOUT, shortLabel, SPLIT_LABEL } from '../data/labels'
+import { DENSITY_LABEL, DRIVER_LEGEND, DRIVER_ORDER, E2E, e2eOnnxNote, OUTCOME_LABEL, pct, REAL_OUT_OF_ROAD, REAL_TIMEOUT, shortLabel, SPLIT_LABEL } from '../data/labels'
 import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { loadIndex, loadLineage, loadScorecard } from '../data/load'
@@ -131,7 +131,9 @@ export default function Scorecard() {
             </p>
             <p className="note" data-testid="driver-legend">{DRIVER_LEGEND}</p>
             {sc.groups.some((g) => g.driver === E2E) && (
-              <p className="note" data-testid="e2e-latency-note">{t('scorecard.e2eLatency')}</p>
+              <p className="note" data-testid="e2e-latency-note">
+                {t('scorecard.e2eLatency')} {e2eOnnxNote(index.drivers)}
+              </p>
             )}
             {splits.map((s) => {
               const groups = sc.groups.filter((g) => g.split === s && g.density !== 'real')

@@ -160,9 +160,23 @@ def test_run_episode_marks_ending_off_route(md_env, monkeypatch):  # 작업 10: 
     import avp.runner
     from avp.failure import OFF_ROUTE
 
+    class CommandDriver(V1LaneKeep):
+        follows_route_commands = True  # 경로 안내 신호를 받아 길을 고르는 운전자(e2e)처럼
+
     seen = []
     monkeypatch.setattr(avp.runner, "ends_on_route", lambda env, x, y, h: seen.append((x, y, h)) or False)
-    ep, _ = run_episode(V1LaneKeep(), md_env("dev", "mid"), "dev", "mid", 3, horizon=5)
+    ep, _ = run_episode(CommandDriver(), md_env("dev", "mid"), "dev", "mid", 3, horizon=5)
     assert ep.outcome == "timeout" and ep.failure["kind"] == OFF_ROUTE
     last = ep.frames[-1].ego
     assert seen == [(last.x, last.y, last.heading)]
+
+
+@pytest.mark.metadrive
+def test_off_route_only_for_command_drivers(md_env, monkeypatch):  # 최종 검토 Minor 4: 경로를 직접 따라가는 운전자는 판정 안 함
+    import avp.runner
+    from avp.failure import OFF_ROUTE
+
+    seen = []
+    monkeypatch.setattr(avp.runner, "ends_on_route", lambda env, x, y, h: seen.append((x, y, h)) or False)
+    ep, _ = run_episode(V1LaneKeep(), md_env("dev", "mid"), "dev", "mid", 3, horizon=5)
+    assert ep.outcome == "timeout" and ep.failure["kind"] != OFF_ROUTE and seen == []

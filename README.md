@@ -58,7 +58,7 @@ docs/  설계 문서, 구현 계획, 결정 기록(decisions/), 원리 자료·�
 
 ```bash
 # 평가 (sim/)
-cd sim && uv sync
+cd sim && uv sync                                                      # E2E 학습(torch, 수 GB)이 필요 없으면 --no-group train
 uv run python -m metadrive.pull_asset                                  # MetaDrive 그래픽 assets (uv가 가상환경을 새로 만들면 다시)
 uv run python -m avp run --driver v2 --split dev --out ../data          # 개발용 세트 (reference / v1 / v2)
 uv run python -m avp run --driver v2 --split test --confirm-final ...   # 시험용: 버전 확정 때 한 번만

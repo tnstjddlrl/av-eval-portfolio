@@ -197,18 +197,37 @@ def analysis_site(data_dir: Path) -> dict | None:
     return {"schema": "avp.analysis-site/1", "groups": groups} if groups else None
 
 
+MODELS_DIR = Path(__file__).resolve().parents[1] / "models"  # 확정한 E2E 모델과 기록(json)
+
+
+def _model_entry(model_id: str | None, models_dir: Path) -> dict:
+    """결과 meta의 모델 id('<파일>@<sha12>')에 맞는 모델 기록에서 ONNX 추론만의 지연(p50) — sha가 다르면 싣지 않는다."""
+    if not model_id:
+        return {}
+    name, _, sha = model_id.partition("@")
+    rec = Path(models_dir) / (Path(name).stem + ".json")
+    if not rec.exists():
+        return {"model": model_id}
+    meta = json.loads(rec.read_text("utf-8"))
+    p50 = (meta.get("latency_ms") or {}).get("p50")
+    return {"model": model_id, **({"onnx_p50_ms": p50} if meta.get("sha12") == sha and p50 is not None else {})}
+
+
 def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = None,
-                    real_mode: Literal["numbers", "test", "full"] = "numbers", ledger_path: Path | None = None) -> None:
+                    real_mode: Literal["numbers", "test", "full"] = "numbers", ledger_path: Path | None = None,
+                    models_dir: Path = MODELS_DIR) -> None:
     """실제 장면(nuScenes) 공개 범위. 숫자(성적표)는 늘 싣고, 궤적·지도·장면 목록은:
     numbers(기본) = 싣지 않음, test = 시험용 장면만(2026-12-02 사용자 결정), full = 전부. 결정 기록 0008.
     """
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     episodes = sorted(data_dir.glob("runs/*/*.json.gz"))
     _prepare_out(out_dir)
-    rows, versions, scenes, failures, n_frames = [], {}, {}, {}, {}
+    rows, versions, scenes, failures, n_frames, models = [], {}, {}, {}, {}, {}
     for path in episodes:
         ep = read_gz_json(path)
         m = ep["meta"]
+        if m.get("model"):
+            models.setdefault(m["driver"], Counter())[m["model"]] += 1
         rows.append({"scene_id": m["scene_id"], "driver": m["driver"], "split": m["split"], "density": m["density"],
                      "outcome": ep["outcome"], **ep["metrics"]})
         versions.setdefault(m["driver"], Counter())[m["driver_version"]] += 1
@@ -266,7 +285,8 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
             clips.append(clip)
     index = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "drivers": [{"name": d, "version": c.most_common(1)[0][0], "label": LABELS.get(d, d)}
+        "drivers": [{"name": d, "version": c.most_common(1)[0][0], "label": LABELS.get(d, d),
+                     **(_model_entry(models[d].most_common(1)[0][0], models_dir) if d in models else {})}
                     for d, c in sorted(versions.items())],
         "hero_scene_id": pick_hero(rows),
         "scenes": [scenes[k] for k in sorted(scenes)],

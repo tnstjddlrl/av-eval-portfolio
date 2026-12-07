@@ -481,3 +481,16 @@ def test_no_ffprobe_means_no_camera_videos(tmp_path, monkeypatch):  # 길이를 
     build_site_data(data, tmp_path / "site")
     assert json.loads((tmp_path / "site/index.json").read_text())["camera"] == {}
     assert not list((tmp_path / "site").glob("camera/**/*.mp4"))
+
+
+def test_publish_adds_onnx_latency_only_for_matching_model_record(tmp_path):  # 최종 검토 Minor 7: 성적표에 ONNX 추론 지연
+    write_fixture_dataset(tmp_path / "site")
+    e2e = {d["name"]: d for d in json.loads((tmp_path / "site/index.json").read_text())["drivers"]}["e2e"]
+    assert e2e["model"] == "fixture-e2e.onnx@000000000000" and e2e["onnx_p50_ms"] == 0.9
+    data = as_data_dir(tmp_path / "site", tmp_path / "data")
+    models = tmp_path / "models"
+    models.mkdir()
+    (models / "fixture-e2e.json").write_text(json.dumps({"sha12": "111111111111", "latency_ms": {"p50": 5.0}}))
+    build_site_data(data, tmp_path / "out", models_dir=models)  # 기록의 sha가 결과의 모델과 다르면 싣지 않는다
+    e2e = {d["name"]: d for d in json.loads((tmp_path / "out/index.json").read_text())["drivers"]}["e2e"]
+    assert "onnx_p50_ms" not in e2e

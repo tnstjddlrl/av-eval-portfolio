@@ -189,3 +189,15 @@ def test_release_limits_camera_video_sizes(tmp_path):  # 작업 10: 카메라 �
     for f in list(cam.glob("*.mp4"))[:2]:
         f.unlink()
     assert release_problems(repo) == []
+
+
+def test_release_check_blocks_dev_camera_videos(tmp_path):  # 최종 검토 Minor 10: 카메라 영상도 시험용 장면만 공개
+    repo = make_repo(tmp_path)
+    cam = repo / "web/public/data/camera/e2e"
+    cam.mkdir(parents=True)
+    (cam / "test-real-00003.mp4").write_bytes(b"x")
+    assert not any("개발용 장면 카메라 영상" in p for p in release_problems(repo))
+    (cam / "dev-real-00001.mp4").write_bytes(b"x")
+    (cam / "dev-low-00002.mp4").write_bytes(b"x")
+    probs = [p for p in release_problems(repo) if "개발용 장면 카메라 영상" in p]
+    assert len(probs) == 1 and "camera/e2e/dev-real-00001.mp4" in probs[0] and "2개" in probs[0]

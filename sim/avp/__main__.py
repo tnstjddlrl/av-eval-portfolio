@@ -162,6 +162,14 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"알 수 없는 교통량: {', '.join(bad)} (low, mid, high 중에서, 또는 real)")
         if args.driver == "e2e" and not args.model:
             parser.error("e2e는 --model(ONNX 파일)이 필요합니다")
+        if args.driver == "e2e":
+            from avp.sim.camera import AssetsMissing, check_assets
+
+            try:
+                check_assets()
+            except AssetsMissing as e:
+                print(e, file=sys.stderr)
+                return 1
         if args.v1:
             from avp.drivers.v1_lane_keep import parse_v1_params
 
@@ -397,6 +405,10 @@ def main(argv: list[str] | None = None) -> int:
         from avp.e2e.collect import TEST_REFUSED
 
         try:
+            if args.e2e_cmd in ("collect", "validate", "dagger"):  # 카메라를 그리는 명령 — 작업자를 띄우기 전에 자산 확인
+                from avp.sim.camera import check_assets
+
+                check_assets()
             if args.e2e_cmd == "collect":
                 from avp.e2e.collect import collect, collect_real
 

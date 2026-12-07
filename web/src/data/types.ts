@@ -67,7 +67,8 @@ export interface SceneResult {
 
 export interface IndexJson {
   generated_at: string
-  drivers: { name: string; version: string; label: string }[]
+  /** model·onnx_p50_ms는 모델로 도는 운전자(e2e)만 — 지연은 모델 기록과 sha가 맞을 때만 */
+  drivers: { name: string; version: string; label: string; model?: string; onnx_p50_ms?: number }[]
   hero_scene_id: string | null
   scenes: {
     scene_id: string
