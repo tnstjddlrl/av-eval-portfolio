@@ -55,7 +55,8 @@ class V2Frenet:
         self.solid_pts = planning_solid_points(env)  # 실제 장면은 빈 배열(종료 규칙이 4m 경로 이탈, 결정 기록 0008)
         self.clearance = float(a.top_down_width) / 2.0 + 0.1
         self.commit: int | None = None  # 진행 중인 차선 변경의 목표 차선 번호
-        self.last_choice = None  # 마지막으로 고른 후보 (t, 세계 좌표 xy) — E2E 학습 라벨용, 비상 감속이면 None
+        self.last_choice = None  # 마지막으로 고른 후보 (t, 세계 좌표 xy) — E2E 학습 라벨(규칙 판 1)용, 비상 감속이면 None
+        self.last_label = None  # 실제로 따라간 경로를 같은 시각표로 (t, xy) — E2E 학습 라벨(규칙 판 2)용, 비상 감속이면 None
 
     def _steer(self, env, path_xy: np.ndarray) -> float:
         a, p = env.agent, self.p
@@ -67,6 +68,7 @@ class V2Frenet:
     def act(self, env):
         a, p = env.agent, self.p
         self.last_choice = None
+        self.last_label = None
         path = reference_path(env, ahead_m=80.0)
         if len(path) < 2:
             return [0.0, accel_to_throttle(-p.emergency_decel)], None
@@ -105,10 +107,12 @@ class V2Frenet:
         if self.commit is not None:
             # 차선 변경: 안전 검사(충돌·실선)를 통과한 그 궤적을 그대로 따라간다(실행 = 검사한 것)
             steer_path = xy
+            self.last_label = (best.t, xy)
         else:
             # 차선 유지: 목표 차선 중심선. 옆 속도 0에서 세운 5차 다항식은 처음 1~2초가 거의 평평해 커브에서 교정이 약하다.
             s_grid = np.arange(0.0, path_length(path), 1.0)
             steer_path = to_xy(path, s_grid, np.full(len(s_grid), best.d_target))
+            self.last_label = (best.t, to_xy(path, best.s, np.full(len(best.s), best.d_target)))  # 같은 s, 중심선 위
         # 후보는 가속도 0에서 시작하므로 0.3초 뒤 속도로는 가속이 굼뜨다 → 1초 동안의 평균 가속도를 따른다
         acc = float(np.interp(1.0, best.t, best.v)) - v
         plan = tuple((float(x), float(y)) for x, y in xy[::2][:20])

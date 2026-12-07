@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from avp.e2e.rules import rules_of
 from avp.e2e.train import load_model
 
 OPSET = 18
@@ -74,7 +75,7 @@ def export_onnx(model_pt: Path, out: Path, *, version: str, latency_runs: int = 
     train_info = json.loads(train_json.read_text("utf-8")) if train_json.exists() else {}
     meta = {
         "name": "e2e", "version": version, "sha12": hashlib.sha256(out.read_bytes()).hexdigest()[:12],
-        "train_data": train_info.get("train_data"), "params": sum(p.numel() for p in net.parameters()),
+        "train_data": train_info.get("train_data"), "rules": rules_of(train_info), "params": sum(p.numel() for p in net.parameters()),
         "opset": OPSET, "inputs": {"img": [1, 3, 64, 160], "speed": [1, 1], "cmd": [1]}, "output": {"wp": [1, 6, 2]},
         "latency_ms": {"p50": round(ms[len(ms) // 2], 3), "p95": round(ms[int(0.95 * (len(ms) - 1))], 3),
                        "runs": latency_runs, "threads": 1, "runtime": f"onnxruntime {ort.__version__} CPU"},

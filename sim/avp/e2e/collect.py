@@ -15,10 +15,11 @@ from pathlib import Path
 
 import numpy as np
 
-from avp.e2e.commands import command_at
-from avp.e2e.follow import follow_waypoints
+from avp.e2e.commands import CommandTracker, command_at
+from avp.e2e.follow import follow_params, follow_waypoints
 from avp.e2e.labels import teacher_waypoints
 from avp.e2e.rules import CURRENT as CURRENT_RULES
+from avp.e2e.rules import rules_of
 from avp.e2e.shards import read_shard, write_shard
 from avp.e2e.splits import REAL_TRAIN, REAL_VAL, VAL_SEEDS
 from avp.sim.env import HORIZON, SPLIT_SEEDS, scene_id
@@ -33,20 +34,28 @@ Student = Callable[[np.ndarray, float, int], np.ndarray]  # (이미지, 속도, 
 
 
 def collect_episode(env, rig, teacher, *, every: int = 2, steer_noise: float = 0.0, student: Student | None = None,
-                    beta: float = 1.0, rng: np.random.Generator | None = None, max_steps: int = HORIZON) -> dict:
-    """reset·teacher.reset·CameraRig까지 된 env로 한 장면을 끝까지(또는 max_steps+1 스텝) 돈다."""
+                    beta: float = 1.0, rng: np.random.Generator | None = None, max_steps: int = HORIZON,
+                    rules: int = CURRENT_RULES) -> dict:
+    """reset·teacher.reset·CameraRig까지 된 env로 한 장면을 끝까지(또는 max_steps+1 스텝) 돈다.
+    rules = 규칙 판(신호·라벨·추종기). 판 2의 신호는 직전 신호를 보므로 매 스텝 갱신한다."""
     rng = rng or np.random.default_rng(0)
     rows: dict[str, list] = {"img": [], "speed": [], "cmd": [], "wp": [], "k": []}
     noise = 0.0
     alpha = 0.1 / OU_TAU
+    tracker = CommandTracker(rules)
+    fparams = follow_params(rules)
     for k in range(max_steps + 1):
         t_action, _ = teacher.act(env)
-        wp = teacher_waypoints(teacher, env)
+        wp = teacher_waypoints(teacher, env, rules=rules)
         speed = float(env.agent.speed)
         use_student = student is not None and rng.random() >= beta
         need_img = k % every == 0 or use_student
         img = rig.capture() if need_img else None
-        cmd = int(command_at(env)) if need_img else 0
+        if rules >= 2:
+            cmd_now = int(tracker(env))
+            cmd = cmd_now if need_img else 0
+        else:
+            cmd = int(command_at(env)) if need_img else 0  # 1.0.0 그대로
         if k % every == 0:
             rows["img"].append(img)
             rows["speed"].append(speed)
@@ -54,7 +63,7 @@ def collect_episode(env, rig, teacher, *, every: int = 2, steer_noise: float = 0
             rows["wp"].append(wp)
             rows["k"].append(k)
         if use_student:
-            action = list(follow_waypoints(student(img, speed, cmd), speed, max_steer_rad(env)))
+            action = list(follow_waypoints(student(img, speed, cmd), speed, max_steer_rad(env), fparams))
         else:
             action = list(t_action)
             if steer_noise > 0:
@@ -90,6 +99,16 @@ def _check_real_entries(entries: Sequence[dict], db: Path) -> None:
             raise ValueError(VAL_REFUSED)
         if key not in train:
             raise ValueError(f"개발용 목록의 학습 범위에 없는 장면입니다: {e['number']}")
+
+
+def _check_student_rules(student_model: Path | None, rules: int) -> None:
+    """DAgger: 학생은 같은 규칙 판의 신호·추종기로 운전해야 한다 — 다른 판 학생의 상태 분포는 이 판의 데이터가 아니다."""
+    if student_model is None:
+        return
+    rec = Path(student_model).with_suffix(".json")
+    student_rules = rules_of(json.loads(rec.read_text("utf-8"))) if rec.exists() else 1
+    if student_rules != rules:
+        raise ValueError(f"학생 모델의 규칙 판({student_rules})이 수집 규칙 판({rules})과 다릅니다")
 
 
 def _settings(tag: str, every: int, noise: float, beta: float, student_path: str | None, rules: int) -> dict:
@@ -133,7 +152,7 @@ def _job(job: tuple) -> str:
         teacher.reset(env)
         rig = CameraRig(env)
         rows = collect_episode(env, rig, teacher, every=every, steer_noise=noise, student=student, beta=beta,
-                               rng=np.random.default_rng(seed), max_steps=max_steps)
+                               rng=np.random.default_rng(seed), max_steps=max_steps, rules=rules)
     finally:
         env.close()
     path = Path(out_dir) / f"{sid}-{tag}.npz"
@@ -189,6 +208,7 @@ def collect(split: str, seeds: Sequence[int], densities: Sequence[str], out_dir:
             seed: int = 0, resume: bool = False, rules: int = CURRENT_RULES) -> list[str]:
     """합성 개발용 장면들(시드 × 교통량)을 모은다."""
     _check_dev(split, seeds)
+    _check_student_rules(student_model, rules)
     jobs = [("pg", (d, s), str(out_dir), tag, every, noise, beta, str(student_model) if student_model else None,
              seed * 100_003 + i, rules) for i, (d, s) in enumerate((d, s) for d in densities for s in seeds)]
     sids = [scene_id("dev", d, s) for d in densities for s in seeds]
@@ -201,6 +221,7 @@ def collect_real(split: str, entries: Sequence[dict], db: Path, out_dir: Path, *
     """실제 장면(nuScenes 변환 DB) 개발용 entries를 모은다 — db 옆 목록이 개발용이고 학습 범위의 장면만."""
     _check_dev(split)
     _check_real_entries(entries, db)
+    _check_student_rules(student_model, rules)
     jobs = [("real", (str(db), e), str(out_dir), tag, every, noise, beta, str(student_model) if student_model else None,
              seed * 100_003 + i, rules) for i, e in enumerate(entries)]
     from avp.sim.real import real_scene_id

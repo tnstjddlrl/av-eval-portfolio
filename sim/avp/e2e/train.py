@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -12,7 +13,10 @@ import torch
 
 from avp.e2e.collect import TEST_REFUSED
 from avp.e2e.model import N_CMD, E2ENet, param_count
+from avp.e2e.rules import rules_of
 from avp.e2e.shards import bundle_id, read_shard, shard_paths
+
+_PG_SCENE = re.compile(r"^(dev|test)-(low|mid|high)-(\d+)$")
 
 WP_WEIGHT = torch.tensor([1.5, 1.4, 1.3, 1.2, 1.1, 1.0])  # 가까운 점을 조금 더 — 추종기가 앞쪽 점을 주로 본다
 
@@ -24,13 +28,17 @@ def load_bundles(dirs: Sequence[Path]) -> dict:
     (DAgger 3라운드 뒤 이미지만 약 4.7GB, 16GB 맥).
     """
     chunks: list = []
+    rules: set[int] = set()
     for p in shard_paths(dirs):
         rows, meta = read_shard(p)
         if meta.get("split") != "dev" or str(meta.get("scene_id", "")).startswith("test-"):
             raise ValueError(f"{TEST_REFUSED}: {p.name}")
+        rules.add(rules_of(meta))
         chunks.append(({k: rows[k] for k in ("img", "speed", "cmd", "wp")}, meta["scene_id"]))
     if not chunks:
         raise ValueError("데이터 파일이 없습니다")
+    if len(rules) > 1:  # 신호·라벨 규칙이 다른 데이터를 섞으면 모델이 무엇을 배웠는지 말할 수 없다
+        raise ValueError(f"규칙 판이 다른 데이터 파일이 섞였습니다: {sorted(rules)}")
     n = sum(len(r["speed"]) for r, _ in chunks)
     out = {k: np.empty((n, *v.shape[1:]), dtype=v.dtype) for k, v in chunks[0][0].items()}
     scene = np.empty(n, dtype=object)
@@ -43,16 +51,24 @@ def load_bundles(dirs: Sequence[Path]) -> dict:
             out[k][i:i + m] = rows[k]
         scene[i:i + m] = sid
         i += m
-    return {**out, "scene": scene}
+    return {**out, "scene": scene, "rules": rules.pop()}
+
+
+def scene_group(scene_id: str) -> str:
+    """열린 고리 검증 분할의 단위: 같은 지도(합성 시드)는 교통량이 달라도 한 묶음 — dev-low-00047 → dev-00047.
+    실제 장면은 장면 하나가 한 묶음. (4단계 최종 검토 Minor 9: 같은 지도가 학습·검증에 함께 들어가 오차가 낙관적)"""
+    m = _PG_SCENE.match(str(scene_id))
+    return f"{m.group(1)}-{m.group(3)}" if m else str(scene_id)
 
 
 def split_by_scene(scene: np.ndarray, val_frac: float, seed: int) -> tuple[np.ndarray, np.ndarray]:
-    names = np.array(sorted(set(scene)))
+    groups = np.array([scene_group(s) for s in scene], dtype=object)
+    names = np.array(sorted(set(groups)))
     rng = np.random.default_rng(seed)
     names = names[rng.permutation(len(names))]
     n_val = max(1, math.ceil(len(names) * val_frac)) if len(names) > 1 else 0
     val = set(names[:n_val])
-    is_val = np.array([s in val for s in scene])
+    is_val = np.array([g in val for g in groups])
     return np.flatnonzero(~is_val), np.flatnonzero(is_val)
 
 
@@ -144,7 +160,8 @@ def train(bundles: Sequence[Path], out: Path, *, epochs: int = 20, batch: int = 
     out.mkdir(parents=True, exist_ok=True)
     torch.save({"state_dict": net.cpu().state_dict(), "arch": "E2ENet"}, out / "model.pt")
     info = {
-        "bundles": [str(Path(b)) for b in bundles], "train_data": bundle_id(*bundles), "scene_frac": scene_frac, "seed": seed,
+        "bundles": [str(Path(b)) for b in bundles], "train_data": bundle_id(*bundles), "rules": data["rules"],
+        "split": "map", "scene_frac": scene_frac, "seed": seed,
         "epochs": epochs,
         "batch": batch, "lr": lr, "device": device, "params": param_count(net),
         "samples": {"train": int(len(tr)), "val": int(len(va))},

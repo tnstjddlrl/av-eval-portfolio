@@ -25,6 +25,16 @@ class FollowParams:
     a_max: float = 2.0
     wheelbase: float = 2.47  # DefaultVehicle 앞 1.05 + 뒤 1.42
     rear_offset: float = 1.42
+    # 판 2: 궤적이 멈추라고 하고(목표 속도 < stop_v) 차도 거의 섰으면 제동 유지. 판 1(1.0.0)은 이때 가속도 0 →
+    # 페달 변환이 +0.036(굴림 저항 보상)이라 조금씩 굴러갔다(4단계 최종 검토 Minor 2).
+    stop_hold: bool = False
+    stop_v: float = 0.3
+    hold_decel: float = -1.0
+
+
+def follow_params(rules: int) -> FollowParams:
+    """규칙 판별 추종기 설정 (avp.e2e.rules)."""
+    return FollowParams(stop_hold=rules >= 2)
 
 
 def _degenerate(wp: np.ndarray) -> bool:
@@ -54,4 +64,6 @@ def follow_waypoints(wp_ego: np.ndarray, speed: float, max_steer_rad: float,
                          k_lookahead=p.k_lookahead, min_lookahead=p.min_lookahead)
     v_target = float(np.hypot(*(wp[1] - wp[0]))) / DT_WP
     acc = float(np.clip((v_target - speed) / p.tau, p.a_min, p.a_max))
+    if p.stop_hold and v_target < p.stop_v and speed < p.stop_v:
+        acc = min(acc, p.hold_decel)
     return steer_to_action(delta, max_steer_rad, STEER_SIGN), accel_to_throttle(acc)
