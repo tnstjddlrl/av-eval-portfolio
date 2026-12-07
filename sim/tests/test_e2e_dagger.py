@@ -30,14 +30,15 @@ def test_beta_schedule_and_round_record(tmp_path):
         return {"all": {"n": 86, "route_completion": 0.5 + 0.1 * (r % 2), "crash": 0.2, "arrived": 0.4}}
 
     rounds = run_dagger(tmp_path / "e2e-r0.onnx", [tmp_path / "bc", tmp_path / "dart"], tmp_path, rounds=3,
-                        collect_fn=collect, train_fn=train, export_fn=export, validate_fn=validate)
+                        collect_fn=collect, train_fn=train, export_fn=export, validate_fn=validate, version="1.1.0-dev")
     assert [c[4] for c in calls["collect"]] == list(BETAS)
     assert [c[5].name for c in calls["collect"]] == ["e2e-r0.onnx", "e2e-r1.onnx", "e2e-r2.onnx"]
     assert all(c[0] == "dev" and c[2] == ["low", "mid", "high"] for c in calls["collect"])
     assert [c[1] for c in calls["collect"]] == [list(s) for s in ROUND_SEEDS]
     assert calls["train"] == [["bc", "dart", "dagger-r1"], ["bc", "dart", "dagger-r1", "dagger-r2"],
                               ["bc", "dart", "dagger-r1", "dagger-r2", "dagger-r3"]]
-    assert all(v == "1.0.0-dev" for *_, v in calls["export"])
+    assert all(v == "1.1.0-dev" for *_, v in calls["export"])
+    assert [Path(r["train_json"]).parent.name for r in rounds] == ["model-r1", "model-r2", "model-r3"]
     saved = json.loads((tmp_path / "rounds.json").read_text())
     assert [r["round"] for r in saved] == [1, 2, 3] and saved[0]["beta"] == 0.5
     assert {"samples", "val", "model", "seconds"} <= set(saved[0])

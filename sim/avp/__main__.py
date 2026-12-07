@@ -146,6 +146,11 @@ def main(argv: list[str] | None = None) -> int:
     e2d.add_argument("--rounds", type=int, default=3)
     e2d.add_argument("--real-dir", default=None)
     e2d.add_argument("--workers", type=int, default=4)
+    e2d.add_argument("--version", required=True, help="라운드 모델의 개발 버전 이름(예: 1.1.0-dev)")
+    e2f = e2_sub.add_parser("finalize", help="버전 확정: rounds.json에서 확정 규칙으로 고른 라운드 → models/e2e-<버전>")
+    e2f.add_argument("--dagger-dir", required=True)
+    e2f.add_argument("--version", required=True, help="확정 버전(예: 1.1.0)")
+    e2f.add_argument("--models-dir", default="models")
 
     args = parser.parse_args(argv)
     if args.cmd == "run":
@@ -455,9 +460,16 @@ def main(argv: list[str] | None = None) -> int:
 
                 rounds = run_dagger(Path(args.start), [Path(b) for b in args.bundles], Path(args.out),
                                     rounds=args.rounds, workers=args.workers,
-                                    real_dir=Path(args.real_dir) if args.real_dir else None)
+                                    real_dir=Path(args.real_dir) if args.real_dir else None, version=args.version)
                 best = pick_final(rounds)
                 print(f"DAgger {len(rounds)}라운드 끝 — 검증 완주율 최고: 라운드 {best['round']} ({best['model']})")
+            elif args.e2e_cmd == "finalize":
+                from avp.e2e.finalize import finalize
+
+                meta = finalize(Path(args.dagger_dir), args.version, Path(args.models_dir))
+                print(f"확정 e2e {meta['version']}: 라운드 {meta['selected']['round']} (sha {meta['sha12']}, "
+                      f"검증 완주율 {meta['selected']['val']['all']['route_completion']:.1%}, "
+                      f"act 평균 {meta['act_ms']['mean']}ms) → {args.models_dir}/e2e-{meta['version']}.onnx")
         except ValueError as e:
             print(e, file=sys.stderr)
             return 1

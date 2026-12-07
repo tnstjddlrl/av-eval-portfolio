@@ -70,7 +70,8 @@ def pick_final(rounds: Sequence[dict]) -> dict:
 
 def run_dagger(start_model: Path, base_bundles: Sequence[Path], out: Path, *, rounds: int = 3, workers: int = 4,
                real_dir: Path | None = None, collect_fn=None, train_fn=None, export_fn=None, validate_fn=None,
-               train_kw: dict | None = None) -> list[dict]:
+               train_kw: dict | None = None, version: str) -> list[dict]:
+    """version = 라운드 모델의 개발 버전 이름(예: 1.1.0-dev). 확정은 avp.e2e.finalize."""
     from avp.e2e.collect import collect
     from avp.e2e.export import export_onnx
     from avp.e2e.train import train
@@ -95,9 +96,10 @@ def run_dagger(start_model: Path, base_bundles: Sequence[Path], out: Path, *, ro
         bundles.append(data_dir)
         info = train_fn(bundles, out / f"model-r{r}", seed=0, **(train_kw or {}))
         onnx = out / f"e2e-r{r}.onnx"
-        meta = export_fn(out / f"model-r{r}" / "model.pt", onnx, version="1.0.0-dev")
+        meta = export_fn(out / f"model-r{r}" / "model.pt", onnx, version=version)
         val = validate_fn(onnx, out / f"val-r{r}", workers=workers, real_dir=real_dir)
         history.append({"round": r, "beta": beta, "model": onnx.name, "sha12": meta.get("sha12"),
+                        "train_json": str(out / f"model-r{r}" / "train.json"),
                         "bundles": [b.name for b in bundles], "train_data": info.get("train_data"),
                         "samples": info.get("samples"), "train_val_ade": (info.get("val") or [{}])[-1].get("ade"),
                         "val": val, "seconds": round(time.perf_counter() - t0, 1)})
