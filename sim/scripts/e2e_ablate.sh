@@ -8,6 +8,7 @@
 #   R   1.0.0·1.1.0 라운드 0 모델을 다시 검증(평가 자체의 흔들림)        → reval-v10-r0, reval-v11-r0
 #   X1  1.0.0 데이터, 시드 0, 지도 단위 분할                             → val-v10-map-s0
 #   X2  1.0.0 데이터, 시드 0, 장면 단위 분할(1.0.0 라운드 0 재현)        → val-v10-scene-s0
+#   v10-scene-s1 같은 이름: <데이터 v10·v11>-<분할 scene·map>-s<시드 0~9> 한 번씩(여러 시드 비교, 7절) → val-<이름>
 # 학습 하나는 M3에서 약 30분, 검증 하나는 7~8분(작업자 3개). 패치(scripts/ablations/*/sitecustomize.py)는 PYTHONPATH로
 # 그 명령에만 넣고, 저장소 코드는 바꾸지 않는다. 결과 폴더가 이미 있으면 덮어쓰지 않고 시작 전에 멈춘다.
 set -euo pipefail
@@ -27,12 +28,13 @@ outs() {
   case $1 in
     F) echo val-r0-nohold ;; A) echo val-l1-r0 ;; N1) echo val-seed1-r0 ;; N0) echo val-v10-seed1-r0 ;;
     R) echo reval-v10-r0 reval-v11-r0 ;; X1) echo val-v10-map-s0 ;; X2) echo val-v10-scene-s0 ;;
+    v1[01]-scene-s[0-9]|v1[01]-map-s[0-9]) echo "val-$1" ;;
     *) return 1 ;;
   esac
 }
-[ $# -gt 0 ] || { echo "실험 이름을 주세요: F A N1 N0 R X1 X2"; exit 1; }
+[ $# -gt 0 ] || { echo "실험 이름을 주세요: F A N1 N0 R X1 X2 v10-scene-s1 …"; exit 1; }
 for x in "$@"; do
-  o=$(outs "$x") || { echo "모르는 실험: $x (F A N1 N0 R X1 X2)"; exit 1; }
+  o=$(outs "$x") || { echo "모르는 실험: $x (F A N1 N0 R X1 X2 v10-scene-s1 …)"; exit 1; }
   for d in $o; do [ ! -e "$A/$d" ] || { echo "$A/$d가 이미 있음 — 덮어쓰지 않음(옮기고 다시)"; exit 1; }; done
 done
 
@@ -80,6 +82,20 @@ run_X2() {
   step X2-val    val $A/e2e-v10-scene-s0.onnx $A/val-v10-scene-s0
 }
 
+run_seed() {  # v10-scene-s1 = 1.0.0 데이터 · 장면 단위 분할(학습 때만 패치) · 학습 시드 1
+  local name=$1 data=$O ver=1.0.0 split seed
+  if [[ $name == v11-* ]]; then data=$V; ver=1.1.0; fi
+  split=$(echo "$name" | cut -d- -f2)
+  seed=${name##*-s}
+  if [ "$split" = scene ]; then export PYTHONPATH=$P/scenesplit; fi
+  step $name-train  $PY -m avp e2e train $data/bc $data/bc-real $data/dart $data/dart-real --out $A/$name-model --epochs 20 --seed $seed
+  unset PYTHONPATH
+  step $name-export $PY -m avp e2e export $A/$name-model/model.pt --out $A/e2e-$name.onnx --version $ver-abl-$split-s$seed
+  step $name-val    val $A/e2e-$name.onnx $A/val-$name
+}
+
 log "시작 $* (작업자 $W, 커밋 $(git rev-parse --short HEAD 2>/dev/null))"
-for x in "$@"; do "run_$x"; done
+for x in "$@"; do
+  case $x in v1*) run_seed "$x" ;; *) "run_$x" ;; esac
+done
 log "전부 끝"

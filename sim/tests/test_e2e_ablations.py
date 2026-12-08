@@ -79,3 +79,26 @@ def test_script_runs_the_split_experiments(tmp_path):
     assert all("--seed 0" in c and "../data/e2e/bc " in c for path, c in pp if "e2e train" in c)
     assert [path.endswith("ablations/scenesplit") for path, _ in pp] == [False, False, False, True, False, False]
     assert "val-v10-scene-s0" in pp[5][1] and "../data/nuscenes" in pp[5][1]
+
+
+def test_script_runs_seed_experiments_named_by_data_split_and_seed(tmp_path):  # 여러 시드 비교(측정 기록 7절)
+    root = _repo(tmp_path)
+    p, calls = _run(root, "v10-scene-s1", "v10-map-s2", "v11-map-s3")
+    assert p.returncode == 0, p.stdout + p.stderr
+    pp = [c.split("|", 1) for c in calls]
+    assert [c.split()[2:4] for _, c in pp] == [["e2e", "train"], ["e2e", "export"], ["e2e", "validate"]] * 3
+    trains = [c for _, c in pp if "e2e train" in c]
+    assert [t.split("--seed ")[1].split()[0] for t in trains] == ["1", "2", "3"]
+    assert [t.split()[4] for t in trains] == ["../data/e2e/bc", "../data/e2e/bc", "../data/e2e/v1.1/bc"]
+    assert [path.endswith("ablations/scenesplit") for path, _ in pp] == [True] + [False] * 8  # 장면 단위는 학습만
+    exports = [c.split("--version ")[1].split()[0] for _, c in pp if "e2e export" in c]
+    assert exports == ["1.0.0-abl-scene-s1", "1.0.0-abl-map-s2", "1.1.0-abl-map-s3"]
+    vals = [c.split("--out ")[1].split()[0] for _, c in pp if "e2e validate" in c]
+    assert vals == [f"../data/e2e/v1.1-abl/val-{n}" for n in ("v10-scene-s1", "v10-map-s2", "v11-map-s3")]
+
+
+def test_script_refuses_malformed_seed_experiments(tmp_path):
+    root = _repo(tmp_path)
+    for name in ("v12-map-s2", "v10-scene-sx", "v10-tile-s1", "v10-map-s12"):
+        p, calls = _run(root, name)
+        assert p.returncode != 0 and calls == [], name
