@@ -8,13 +8,16 @@
 """
 from __future__ import annotations
 
+import numbers
+
 CURRENT = 2
 KNOWN = (1, 2)
 
 
 def rules_of(meta: dict) -> int:
     """기록(데이터 파일 meta·학습 기록·모델 기록)의 규칙 판. 칸이 없으면 1(규칙 판 도입 전 = 1.0.0)."""
-    r = int(meta.get("rules", 1))
-    if r not in KNOWN:
-        raise ValueError(f"알 수 없는 규칙 판: {r} (알려진 판 {KNOWN})")
-    return r
+    r = meta.get("rules", 1)
+    # 정수만 — null·2.9·true를 int()로 바꾸면 TypeError가 나거나 다른 판(2·1)이 된다
+    if isinstance(r, bool) or not isinstance(r, numbers.Integral) or int(r) not in KNOWN:
+        raise ValueError(f"알 수 없는 규칙 판: {r!r} (알려진 판 {KNOWN})")
+    return int(r)

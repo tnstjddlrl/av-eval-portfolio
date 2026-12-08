@@ -121,6 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     e2c.add_argument("--workers", type=int, default=4)
     e2c.add_argument("--out", default=None, help="기본 ../data/e2e/<tag>")
     e2c.add_argument("--resume", action="store_true", help="이미 온전한 파일이 있는 장면은 건너뛴다(끊긴 수집 이어서)")
+    e2c.add_argument("--rules", type=int, default=None, help="신호·라벨 규칙 판(기본 = 지금 판, 1 = e2e 1.0.0)")
     e2t = e2_sub.add_parser("train", help="학습(MPS): 데이터 묶음 폴더들 → model.pt·train.json")
     e2t.add_argument("bundles", nargs="+", help="데이터 묶음 폴더(../data/e2e/bc 등)")
     e2t.add_argument("--out", required=True)
@@ -133,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     e2x = e2_sub.add_parser("export", help="ONNX 내보내기 + 일치 검사 + CPU 추론 지연 → <out>.onnx/.json")
     e2x.add_argument("model_pt")
     e2x.add_argument("--out", required=True)
-    e2x.add_argument("--version", default="1.0.0-dev")
+    e2x.add_argument("--version", required=True, help="개발 버전 이름(예: 1.1.0-dev)")
     e2v = e2_sub.add_parser("validate", help="개발용 검증 장면(합성 시드 80~99, 실제 뒤 26개)에서 폐루프 평가")
     e2v.add_argument("model")
     e2v.add_argument("--out", required=True)
@@ -417,11 +418,14 @@ def main(argv: list[str] | None = None) -> int:
                 check_assets()
             if args.e2e_cmd == "collect":
                 from avp.e2e.collect import collect, collect_real
+                from avp.e2e.rules import CURRENT as CURRENT_RULES
+                from avp.e2e.rules import rules_of
 
                 out = Path(args.out or f"../data/e2e/{args.tag}")
                 kw = dict(tag=args.tag, every=args.every, noise=args.noise, beta=args.beta,
                           student_model=Path(args.student) if args.student else None, workers=args.workers,
                           resume=args.resume)
+                kw["rules"] = CURRENT_RULES if args.rules is None else rules_of({"rules": args.rules})
                 if args.real:
                     from avp.sim.real import load_scene_list
 

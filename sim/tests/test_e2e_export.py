@@ -113,3 +113,20 @@ def test_driver_refuses_mismatched_model_record(tmp_path):  # 최종 검토 Mino
     onnx.with_suffix(".json").write_text(json.dumps({k: v for k, v in meta.items() if k != "sha12"}), "utf-8")
     with pytest.raises(ValueError, match="짝"):
         E2EDriver(onnx)
+
+
+def test_export_refuses_a_model_without_its_train_json(tmp_path):  # 옮긴 model.pt가 말없이 판 1로 기록되던 것
+    from avp.e2e.export import export_onnx
+
+    pt = _model_pt(tmp_path)
+    (pt.parent / "train.json").unlink()
+    with pytest.raises(ValueError, match="train.json"):
+        export_onnx(pt, tmp_path / "e.onnx", version="1.1.0-dev", latency_runs=5)
+    assert not (tmp_path / "e.onnx").exists()
+
+
+def test_export_cli_needs_a_version(tmp_path):
+    from avp.__main__ import main
+
+    with pytest.raises(SystemExit):
+        main(["e2e", "export", str(tmp_path / "model.pt"), "--out", str(tmp_path / "e.onnx")])

@@ -40,6 +40,11 @@ def _strip_debug_metadata(path: Path) -> None:
 
 def export_onnx(model_pt: Path, out: Path, *, version: str, latency_runs: int = 1000, check_runs: int = 32) -> dict:
     model_pt, out = Path(model_pt), Path(out)
+    train_json = model_pt.parent / "train.json"
+    if not train_json.exists():  # 없으면 규칙 판·학습 데이터 id를 알 수 없다 — 말없이 판 1로 적으면 다른 규칙으로 돈다
+        raise ValueError(f"{train_json}이 없습니다 — model.pt는 학습 기록(train.json)과 같은 폴더에서 내보냅니다")
+    train_info = json.loads(train_json.read_text("utf-8"))
+    rules = rules_of(train_info)
     net = load_model(model_pt)
     rng = np.random.default_rng(0)
     img, speed, cmd = _example(rng)
@@ -71,11 +76,9 @@ def export_onnx(model_pt: Path, out: Path, *, version: str, latency_runs: int = 
         sess.run(["wp"], feeds)
         ms.append((time.perf_counter() - t0) * 1000)
     ms.sort()
-    train_json = model_pt.parent / "train.json"
-    train_info = json.loads(train_json.read_text("utf-8")) if train_json.exists() else {}
     meta = {
         "name": "e2e", "version": version, "sha12": hashlib.sha256(out.read_bytes()).hexdigest()[:12],
-        "train_data": train_info.get("train_data"), "rules": rules_of(train_info), "params": sum(p.numel() for p in net.parameters()),
+        "train_data": train_info.get("train_data"), "rules": rules, "params": sum(p.numel() for p in net.parameters()),
         "opset": OPSET, "inputs": {"img": [1, 3, 64, 160], "speed": [1, 1], "cmd": [1]}, "output": {"wp": [1, 6, 2]},
         "latency_ms": {"p50": round(ms[len(ms) // 2], 3), "p95": round(ms[int(0.95 * (len(ms) - 1))], 3),
                        "runs": latency_runs, "threads": 1, "runtime": f"onnxruntime {ort.__version__} CPU"},

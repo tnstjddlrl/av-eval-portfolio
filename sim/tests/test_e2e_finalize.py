@@ -92,3 +92,34 @@ def test_finalize_refuses_an_unfinished_dagger(tmp_path):  # 중간에 끊긴 DA
     with pytest.raises(ValueError, match="끝나지"):
         finalize(d, "1.1.0", tmp_path / "models", act_fn=lambda onnx: {})
     assert not (tmp_path / "models").exists()
+
+
+def test_finalize_refuses_a_recorded_train_json_it_cannot_find(tmp_path):  # 다른 폴더에서 확정하면 말없이 건너뛰던 것
+    d = _dagger_dir(tmp_path)
+    (tmp_path / "model-r1" / "train.json").unlink()
+    called = []
+    with pytest.raises(ValueError, match="학습 기록"):
+        finalize(d, "1.1.0", tmp_path / "models", act_fn=lambda onnx: called.append(onnx) or {})
+    assert called == [] and not (tmp_path / "models").exists()
+
+
+def test_finalize_redoes_a_half_finished_finalize(tmp_path, monkeypatch):  # 기록(json)이 확정의 표시 — 끊긴 뒤 다시 돌릴 수 있게
+    import avp.e2e.finalize as fin
+
+    d = _dagger_dir(tmp_path)
+    models = tmp_path / "models"
+    real_replace = fin.os.replace
+
+    def boom(src, dst):
+        if str(dst).endswith("e2e-1.1.0.json"):
+            raise OSError("끊김")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(fin.os, "replace", boom)
+    with pytest.raises(OSError):
+        finalize(d, "1.1.0", models, act_fn=lambda onnx: {"mean": 1.0})
+    assert not (models / "e2e-1.1.0.json").exists()
+    monkeypatch.setattr(fin.os, "replace", real_replace)
+    meta = finalize(d, "1.1.0", models, act_fn=lambda onnx: {"mean": 1.0})
+    assert (models / "e2e-1.1.0.onnx").read_bytes() == b"model 1" and meta["selected"]["round"] == 1
+    assert not list(models.glob("*.tmp"))

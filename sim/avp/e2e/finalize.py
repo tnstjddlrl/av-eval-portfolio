@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -53,7 +54,8 @@ def finalize(dagger_dir: Path, version: str, models_dir: Path, *,
              act_fn: Callable[[Path], dict] = measure_act_ms) -> dict:
     dagger_dir, models_dir = Path(dagger_dir), Path(models_dir)
     dst = models_dir / f"e2e-{version}.onnx"
-    if dst.exists() or dst.with_suffix(".json").exists():
+    # 기록(json)이 확정의 표시다 — 맨 마지막에 원자적으로 쓴다. 기록 없는 ONNX(끊긴 확정의 잔여)는 운전자가 쓰지 않으므로 덮어쓴다.
+    if dst.with_suffix(".json").exists():
         raise ValueError(f"이미 확정된 버전입니다: {dst.name} — 확정은 버전당 한 번")
     rounds = json.loads((dagger_dir / "rounds.json").read_text("utf-8"))
     _check_rounds_complete(rounds)
@@ -64,6 +66,9 @@ def finalize(dagger_dir: Path, version: str, models_dir: Path, *,
     if sha != best.get("sha12") or sha != src_meta.get("sha12"):
         raise ValueError(f"라운드 {best['round']}의 모델 파일 sha({sha})가 기록({best.get('sha12')})과 다릅니다 — "
                          "기록 뒤 다시 만든 파일은 확정하지 않습니다")
+    train_json = Path(best["train_json"]) if best.get("train_json") else None
+    if train_json is not None and not train_json.exists():  # 상대 경로 — DAgger를 돌린 폴더(sim) 기준
+        raise ValueError(f"라운드 {best['round']}의 학습 기록이 없습니다: {train_json} — DAgger를 돌린 폴더(sim)에서 확정하세요")
     # 계산 시간은 옮기기 전에 라운드 모델(기록이 짝으로 있음)로 잰다 — 같은 파일이고, 측정이 실패해도 models/에 반쯤
     # 확정된 파일이 남지 않는다(남으면 다시 돌릴 때 '이미 확정'에 막힘)
     act = act_fn(src)
@@ -72,8 +77,13 @@ def finalize(dagger_dir: Path, version: str, models_dir: Path, *,
                          "dev_model_sha12": sha}, "act_ms": act}
     models_dir.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(src, dst)
-    dst.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", "utf-8")
     shutil.copyfile(dagger_dir / "rounds.json", models_dir / f"e2e-{version}-rounds.json")
-    if best.get("train_json") and Path(best["train_json"]).exists():
-        shutil.copyfile(best["train_json"], models_dir / f"e2e-{version}-train.json")
+    if train_json is not None:
+        shutil.copyfile(train_json, models_dir / f"e2e-{version}-train.json")
+    tmp = dst.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", "utf-8")
+    try:
+        os.replace(tmp, dst.with_suffix(".json"))
+    finally:
+        tmp.unlink(missing_ok=True)
     return meta

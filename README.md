@@ -80,7 +80,7 @@ uv run python -m avp publish --data ../data --out ../web/public/data
 uv run python -m avp release-check --repo ..                            # 공개 전 검사
 uv run python -m avp nrt                                                # 회귀 시험 (CI에서도 실행)
 # 카메라 E2E (개발용만 — 수집 명령은 시험용·검증 장면을 거부, 카메라 창이 뜸). 전체 순서는 sim/scripts/e2e_pipeline.sh
-uv run python -m avp e2e collect --seeds 0-79 --tag bc --workers 3        # 선생님(v2) 운전 수집 (--noise 0.1 = DART, --real = 실제 장면)
+uv run python -m avp e2e collect --seeds 0-79 --tag bc --workers 3        # 선생님(v2) 운전 수집 (--noise 0.1 = DART, --real = 실제 장면, --rules 1 = 1.0.0 규칙)
 uv run python -m avp e2e train ../data/e2e/bc ../data/e2e/bc-real --out ../data/e2e/r0   # 학습 (MPS)
 uv run python -m avp e2e export ../data/e2e/r0/model.pt --out ../data/e2e/dagger/e2e-r0.onnx --version 1.1.0-dev  # ONNX + 일치 검사 + 추론 지연
 uv run python -m avp e2e dagger --start ../data/e2e/dagger/e2e-r0.onnx --bundles ../data/e2e/bc ../data/e2e/bc-real \

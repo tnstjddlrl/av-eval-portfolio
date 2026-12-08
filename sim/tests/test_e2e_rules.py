@@ -213,3 +213,32 @@ def test_rules_two_label_is_the_path_v2_steers_along(md_env):
             action = [min(1.0, action[0] + 0.3), action[1]]
         env.step(action)
     assert checked > 50 and gaps and max(gaps) > 0.2
+
+
+@pytest.mark.parametrize("bad", [None, 2.9, True, "2", 3, 0])
+def test_rules_of_refuses_values_that_are_not_a_known_rule_set(bad):  # 4단계 b 최종 검토 Minor: null은 TypeError, 2.9는 2, true는 1이 됐다
+    from avp.e2e.rules import rules_of
+
+    with pytest.raises(ValueError, match="규칙 판"):
+        rules_of({"rules": bad})
+
+
+def test_rules_of_reads_missing_as_1_and_accepts_numpy_ints():
+    import numpy as np
+
+    from avp.e2e.rules import rules_of
+
+    assert rules_of({}) == 1 and rules_of({"rules": 2}) == 2 and rules_of({"rules": np.int64(1)}) == 1
+
+
+def test_collect_cli_passes_the_rule_set(tmp_path, monkeypatch):  # 판 1 데이터를 지금 명령으로 다시 모을 수 있게
+    import avp.e2e.collect as collect_mod
+    import avp.sim.camera as camera
+    from avp.__main__ import main
+
+    seen = []
+    monkeypatch.setattr(camera, "check_assets", lambda: None)
+    monkeypatch.setattr(collect_mod, "collect", lambda *a, **kw: seen.append(kw["rules"]) or [])
+    assert main(["e2e", "collect", "--seeds", "0", "--out", str(tmp_path), "--rules", "1"]) == 0
+    assert main(["e2e", "collect", "--seeds", "0", "--out", str(tmp_path)]) == 0
+    assert seen == [1, 2]
