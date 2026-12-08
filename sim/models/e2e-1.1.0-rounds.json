@@ -1,0 +1,224 @@
+[
+ {
+  "round": 0,
+  "beta": 1.0,
+  "model": "e2e-r0.onnx",
+  "sha12": "757c4be90f9f",
+  "train_json": "../data/e2e/v1.1/bc-model/train.json",
+  "bundles": [
+   "bc",
+   "bc-real",
+   "dart",
+   "dart-real"
+  ],
+  "train_data": "5ba63781846d",
+  "samples": {
+   "train": 78380,
+   "val": 10417
+  },
+  "train_val_ade": 0.9948,
+  "val": {
+   "pg": {
+    "n": 60,
+    "arrived": 0.0667,
+    "crash": 0.2833,
+    "out_of_road": 0.5667,
+    "timeout": 0.0833,
+    "route_completion": 0.4013
+   },
+   "real": {
+    "n": 26,
+    "arrived": 0.0769,
+    "crash": 0.4231,
+    "out_of_road": 0.4615,
+    "timeout": 0.0385,
+    "route_completion": 0.3988
+   },
+   "all": {
+    "n": 86,
+    "arrived": 0.0698,
+    "crash": 0.3256,
+    "out_of_road": 0.5349,
+    "timeout": 0.0698,
+    "route_completion": 0.4006
+   },
+   "teacher": {
+    "n": 86,
+    "arrived": 0.686,
+    "crash": 0.1163,
+    "out_of_road": 0.0698,
+    "timeout": 0.1279,
+    "route_completion": 0.855
+   }
+  },
+  "seconds": 2298.9
+ },
+ {
+  "round": 1,
+  "beta": 0.5,
+  "model": "e2e-r1.onnx",
+  "sha12": "ce85dfe2ed0a",
+  "train_json": "../data/e2e/v1.1/dagger/model-r1/train.json",
+  "bundles": [
+   "bc",
+   "bc-real",
+   "dart",
+   "dart-real",
+   "dagger-r1"
+  ],
+  "train_data": "553c17ec0183",
+  "samples": {
+   "train": 104183,
+   "val": 13051
+  },
+  "train_val_ade": 1.0609,
+  "val": {
+   "pg": {
+    "n": 60,
+    "arrived": 0.0333,
+    "crash": 0.2667,
+    "out_of_road": 0.7,
+    "timeout": 0.0,
+    "route_completion": 0.3894
+   },
+   "real": {
+    "n": 26,
+    "arrived": 0.1154,
+    "crash": 0.3077,
+    "out_of_road": 0.4615,
+    "timeout": 0.1154,
+    "route_completion": 0.4246
+   },
+   "all": {
+    "n": 86,
+    "arrived": 0.0581,
+    "crash": 0.2791,
+    "out_of_road": 0.6279,
+    "timeout": 0.0349,
+    "route_completion": 0.4
+   },
+   "teacher": {
+    "n": 86,
+    "arrived": 0.686,
+    "crash": 0.1163,
+    "out_of_road": 0.0698,
+    "timeout": 0.1279,
+    "route_completion": 0.855
+   }
+  },
+  "seconds": 4339.8
+ },
+ {
+  "round": 2,
+  "beta": 0.25,
+  "model": "e2e-r2.onnx",
+  "sha12": "b3918e74267d",
+  "train_json": "../data/e2e/v1.1/dagger/model-r2/train.json",
+  "bundles": [
+   "bc",
+   "bc-real",
+   "dart",
+   "dart-real",
+   "dagger-r1",
+   "dagger-r2"
+  ],
+  "train_data": "b195d90b3328",
+  "samples": {
+   "train": 120262,
+   "val": 15959
+  },
+  "train_val_ade": 0.9807,
+  "val": {
+   "pg": {
+    "n": 60,
+    "arrived": 0.0167,
+    "crash": 0.3333,
+    "out_of_road": 0.5833,
+    "timeout": 0.0667,
+    "route_completion": 0.4208
+   },
+   "real": {
+    "n": 26,
+    "arrived": 0.2308,
+    "crash": 0.3846,
+    "out_of_road": 0.3077,
+    "timeout": 0.0769,
+    "route_completion": 0.4631
+   },
+   "all": {
+    "n": 86,
+    "arrived": 0.0814,
+    "crash": 0.3488,
+    "out_of_road": 0.5,
+    "timeout": 0.0698,
+    "route_completion": 0.4336
+   },
+   "teacher": {
+    "n": 86,
+    "arrived": 0.686,
+    "crash": 0.1163,
+    "out_of_road": 0.0698,
+    "timeout": 0.1279,
+    "route_completion": 0.855
+   }
+  },
+  "seconds": 4369.5
+ },
+ {
+  "round": 3,
+  "beta": 0.0,
+  "model": "e2e-r3.onnx",
+  "sha12": "d0bf22d27b6f",
+  "train_json": "../data/e2e/v1.1/dagger/model-r3/train.json",
+  "bundles": [
+   "bc",
+   "bc-real",
+   "dart",
+   "dart-real",
+   "dagger-r1",
+   "dagger-r2",
+   "dagger-r3"
+  ],
+  "train_data": "71dc69215465",
+  "samples": {
+   "train": 133380,
+   "val": 17055
+  },
+  "train_val_ade": 0.9381,
+  "val": {
+   "pg": {
+    "n": 60,
+    "arrived": 0.0,
+    "crash": 0.2,
+    "out_of_road": 0.8,
+    "timeout": 0.0,
+    "route_completion": 0.3911
+   },
+   "real": {
+    "n": 26,
+    "arrived": 0.0385,
+    "crash": 0.4615,
+    "out_of_road": 0.4231,
+    "timeout": 0.0769,
+    "route_completion": 0.4089
+   },
+   "all": {
+    "n": 86,
+    "arrived": 0.0116,
+    "crash": 0.2791,
+    "out_of_road": 0.686,
+    "timeout": 0.0233,
+    "route_completion": 0.3964
+   },
+   "teacher": {
+    "n": 86,
+    "arrived": 0.686,
+    "crash": 0.1163,
+    "out_of_road": 0.0698,
+    "timeout": 0.1279,
+    "route_completion": 0.855
+   }
+  },
+  "seconds": 4510.3
+ }
+]

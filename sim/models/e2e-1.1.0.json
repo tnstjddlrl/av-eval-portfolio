@@ -1,0 +1,86 @@
+{
+ "name": "e2e",
+ "version": "1.1.0",
+ "sha12": "b3918e74267d",
+ "train_data": "b195d90b3328",
+ "rules": 2,
+ "params": 1038736,
+ "opset": 18,
+ "inputs": {
+  "img": [
+   1,
+   3,
+   64,
+   160
+  ],
+  "speed": [
+   1,
+   1
+  ],
+  "cmd": [
+   1
+  ]
+ },
+ "output": {
+  "wp": [
+   1,
+   6,
+   2
+  ]
+ },
+ "latency_ms": {
+  "p50": 0.931,
+  "p95": 0.945,
+  "runs": 1000,
+  "threads": 1,
+  "runtime": "onnxruntime 1.32.0 CPU"
+ },
+ "max_abs_diff": 9.5367431640625e-06,
+ "from": "model-r2",
+ "selected": {
+  "round": 2,
+  "beta": 0.25,
+  "rule": "개발용 검증 장면(합성 80~99×3, 실제 뒤 26) 완주율 최고, 같으면 충돌률 낮은 쪽",
+  "val": {
+   "pg": {
+    "n": 60,
+    "arrived": 0.0167,
+    "crash": 0.3333,
+    "out_of_road": 0.5833,
+    "timeout": 0.0667,
+    "route_completion": 0.4208
+   },
+   "real": {
+    "n": 26,
+    "arrived": 0.2308,
+    "crash": 0.3846,
+    "out_of_road": 0.3077,
+    "timeout": 0.0769,
+    "route_completion": 0.4631
+   },
+   "all": {
+    "n": 86,
+    "arrived": 0.0814,
+    "crash": 0.3488,
+    "out_of_road": 0.5,
+    "timeout": 0.0698,
+    "route_completion": 0.4336
+   },
+   "teacher": {
+    "n": 86,
+    "arrived": 0.686,
+    "crash": 0.1163,
+    "out_of_road": 0.0698,
+    "timeout": 0.1279,
+    "route_completion": 0.855
+   }
+  },
+  "dev_model_sha12": "b3918e74267d"
+ },
+ "act_ms": {
+  "mean": 9.9,
+  "p95_max": 25.4,
+  "episodes": 3,
+  "note": "작업자 1개, dev-mid 시드 0~2, 캡처·전처리·신호·추론·추종 포함"
+ }
+}
