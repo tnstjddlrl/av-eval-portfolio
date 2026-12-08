@@ -27,7 +27,7 @@ export const SHORT_DRIVER_LABEL: Record<string, string> = { reference: '참고�
 export const shortLabel = (name: string, full?: string) => SHORT_DRIVER_LABEL[name] ?? full ?? name
 export const DRIVER_LEGEND =
   '참고선 IDM = MetaDrive 내장 운전자(내 버전 아님) · 실제 운전자 = nuScenes 기록 재생(참고용) · ' +
-  'E2E 카메라 (학생) = 카메라 + 경로 안내만 보는 작은 CNN, v2(선생님)를 따라 하도록 학습'
+  'E2E 카메라 (학생) = 카메라 + 경로 안내만 보는 작은 CNN, v2 1.0.0(선생님)을 따라 하도록 학습'
 
 export const pct = (v: number, d = 1) => `${(v * 100).toFixed(d)}%`
 export const isFailure = (o: Outcome) => o !== 'arrived'

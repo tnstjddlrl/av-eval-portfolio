@@ -88,7 +88,7 @@ function ModularVsE2ELine({ sc, labels }: { sc: ScorecardJson; labels: Record<st
   return (
     <p className="note vs-line" data-testid="modular-vs-e2e">
       <b>모듈형 vs E2E</b> · {SPLIT_LABEL[c.split]} 경로 완주율 {v2} vs {e2e}: 합성 장면 {pct(c.pg.v2)} vs {pct(c.pg.e2e)}
-      {c.real && ` · 실제 도로 장면 ${pct(c.real.v2)} vs ${pct(c.real.e2e)}`} — 카메라 + 경로 안내만 보는 학생을 v2가 가르친
+      {c.real && ` · 실제 도로 장면 ${pct(c.real.v2)} vs ${pct(c.real.e2e)}`} — 카메라 + 경로 안내만 보는 학생을 v2 1.0.0이 가르친
       teacher-student 증류(규칙 기반 teacher → 카메라 student) · <Link to="/scorecard">성적표</Link>
     </p>
   )
