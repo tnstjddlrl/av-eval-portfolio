@@ -40,7 +40,7 @@
 | 실제 도로 135장면 | 48.9% | 55.2% | 79.9% | 88.0% | −6.3%p (−10.6 ~ −2.0) | −31.0%p (−37.6 ~ −24.3) |
 
 - 지금 판은 1.1.0입니다. 1.0.0에서 찾은 학습 데이터 결함 두 가지(회전 도중 안내 신호가 일찍 바뀜, 라벨이 선생님의 실제 조향 경로와 다름)를 '규칙 판 2'로 고쳤는데, 시험용 완주율은 낮아졌습니다(결정 기록 0015).
-- 개발용 원인 분리에서는 같은 1.0.0 데이터로 학습 시드만 바꿔도 라운드 0 완주율이 10.1%p 낮아졌습니다. 같은 시드에서는 1.1.0 데이터가 +2.0%p(구간이 0을 포함)였습니다. 그래서 하락을 고친 규칙 탓으로 보지 않습니다. 시드 하나로 학습한 모델 하나끼리의 비교로는 효과를 가릴 수 없다는 결론입니다(측정 기록 `docs/measurements/2026-12-08-e2e-1.1.0.md`).
+- 개발용 원인 분리로는 원인을 가리지 못했습니다. 라벨 변경은 효과가 없었고(−0.1%p), 정지 제동 유지는 +1.8%p만 설명합니다. 1.0.0 데이터로 학습 시드와 분할 단위(1.1.0에서 장면 → 지도로 바꿈)를 함께 바꾸자 10.1%p 낮아졌지만, 둘 중 무엇 때문인지는 모릅니다. 남은 후보는 1.1.0의 신호 규칙, 분할 단위, 시드입니다(측정 기록 `docs/measurements/2026-12-08-e2e-1.1.0.md`).
 - 모든 묶음에서 선생님과 규칙 기반 IDM보다 낮습니다. 교통이 적으면 곡선·교차로에서 이탈하고(교통량 적음 79/100장면), 많으면 앞차와 충돌합니다(많음 56/100장면). 안내 신호대로 갈래에는 대체로 들어갑니다(합성 실패 289장면 중 다른 갈래로 간 것 6장면).
 - DAgger 3라운드는 두 판 모두 개발용 검증 완주율을 유의하게 올리지 못했습니다. 데이터를 4배로 늘리면 열린 고리 오차는 3.6배 줄지만 폐루프 완주율은 평평했습니다(1.0.0에서 잼).
 - 성적표의 계산 시간(평균 약 25ms, 장면 3개 동시)에는 카메라 렌더링·캡처가 들어갑니다. ONNX 추론만은 p50 0.93ms(CPU 스레드 1)입니다.
@@ -84,7 +84,7 @@ uv run python -m avp e2e collect --seeds 0-79 --tag bc --workers 3        # 선�
 uv run python -m avp e2e train ../data/e2e/bc ../data/e2e/bc-real --out ../data/e2e/r0   # 학습 (MPS)
 uv run python -m avp e2e export ../data/e2e/r0/model.pt --out ../data/e2e/dagger/e2e-r0.onnx --version 1.1.0-dev  # ONNX + 일치 검사 + 추론 지연
 uv run python -m avp e2e dagger --start ../data/e2e/dagger/e2e-r0.onnx --bundles ../data/e2e/bc ../data/e2e/bc-real \
-  --out ../data/e2e/dagger --real-dir ../data/nuscenes --version 1.1.0-dev
+  --out ../data/e2e/dagger --real-dir ../data/nuscenes --version 1.1.0-dev --start-train-json ../data/e2e/r0/train.json  # 시작 모델 = 라운드 0
 uv run python -m avp e2e finalize --dagger-dir ../data/e2e/dagger --version 1.1.0   # 확정 규칙으로 고른 라운드 → models/
 uv run python -m avp run --driver e2e --model models/e2e-1.1.0.onnx --split dev --out ../data
 uv run pytest -q

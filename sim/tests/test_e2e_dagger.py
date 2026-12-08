@@ -1,4 +1,5 @@
 """DAgger 라운드 일정·기록·확정 규칙, 검증의 시험용 거부 (수집·학습·검증은 가짜로 — MetaDrive 불필요)."""
+import hashlib
 import json
 from pathlib import Path
 
@@ -7,9 +8,7 @@ import pytest
 from avp.e2e.dagger import BETAS, ROUND_SEEDS, episode_summary, pick_final, run_dagger
 
 
-def test_beta_schedule_and_round_record(tmp_path):
-    calls = {"collect": [], "train": [], "export": [], "validate": []}
-
+def _fakes(calls):
     def collect(split, seeds, densities, out_dir, **kw):
         calls["collect"].append((split, list(seeds), list(densities), Path(out_dir).name, kw["beta"], kw["student_model"]))
         Path(out_dir).mkdir(parents=True, exist_ok=True)
@@ -29,8 +28,22 @@ def test_beta_schedule_and_round_record(tmp_path):
         r = len(calls["validate"])
         return {"all": {"n": 86, "route_completion": 0.5 + 0.1 * (r % 2), "crash": 0.2, "arrived": 0.4}}
 
+    return {"collect_fn": collect, "train_fn": train, "export_fn": export, "validate_fn": validate}
+
+
+def _start_model(path, body=b"bc model"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    sha = hashlib.sha256(body).hexdigest()[:12]
+    path.with_suffix(".json").write_text(json.dumps({"name": "e2e", "version": "1.1.0-dev", "sha12": sha, "rules": 2}))
+    return sha
+
+
+def test_beta_schedule_and_round_record(tmp_path):
+    calls = {"collect": [], "train": [], "export": [], "validate": []}
+    _start_model(tmp_path / "e2e-r0.onnx")
     rounds = run_dagger(tmp_path / "e2e-r0.onnx", [tmp_path / "bc", tmp_path / "dart"], tmp_path, rounds=3,
-                        collect_fn=collect, train_fn=train, export_fn=export, validate_fn=validate, version="1.1.0-dev")
+                        version="1.1.0-dev", **_fakes(calls))
     assert [c[4] for c in calls["collect"]] == list(BETAS)
     assert [c[5].name for c in calls["collect"]] == ["e2e-r0.onnx", "e2e-r1.onnx", "e2e-r2.onnx"]
     assert all(c[0] == "dev" and c[2] == ["low", "mid", "high"] for c in calls["collect"])
@@ -38,11 +51,53 @@ def test_beta_schedule_and_round_record(tmp_path):
     assert calls["train"] == [["bc", "dart", "dagger-r1"], ["bc", "dart", "dagger-r1", "dagger-r2"],
                               ["bc", "dart", "dagger-r1", "dagger-r2", "dagger-r3"]]
     assert all(v == "1.1.0-dev" for *_, v in calls["export"])
-    assert [Path(r["train_json"]).parent.name for r in rounds] == ["model-r1", "model-r2", "model-r3"]
+    assert [Path(r["train_json"]).parent.name for r in rounds[1:]] == ["model-r1", "model-r2", "model-r3"]
     saved = json.loads((tmp_path / "rounds.json").read_text())
-    assert [r["round"] for r in saved] == [1, 2, 3] and saved[0]["beta"] == 0.5
-    assert {"samples", "val", "model", "seconds"} <= set(saved[0])
+    assert [r["round"] for r in saved] == [0, 1, 2, 3] and saved[1]["beta"] == 0.5
+    assert {"samples", "val", "model", "seconds"} <= set(saved[1])
+    assert all(r["rounds_planned"] == 3 for r in saved)
     assert rounds == saved
+
+
+def test_run_dagger_records_the_start_model_as_round_0(tmp_path):  # 최종 검토 Important 2: README 순서에서 라운드 0이 빠졌다
+    calls = {"collect": [], "train": [], "export": [], "validate": []}
+    sha = _start_model(tmp_path / "bc-model" / "start.onnx")
+    tj = tmp_path / "bc-model" / "train.json"
+    tj.write_text(json.dumps({"bundles": ["../data/e2e/bc", "../data/e2e/dart"], "train_data": "t" * 12,
+                              "samples": {"train": 8, "val": 1}, "val": [{"ade": 0.9}]}))
+    out = tmp_path / "dagger"
+    rounds = run_dagger(tmp_path / "bc-model" / "start.onnx", [tmp_path / "bc"], out, rounds=1, version="1.1.0-dev",
+                        start_train_json=tj, **_fakes(calls))
+    assert calls["validate"] == ["e2e-r0.onnx", "e2e-r1.onnx"]
+    assert (out / "e2e-r0.onnx").read_bytes() == b"bc model" and (out / "e2e-r0.json").exists()
+    r0 = rounds[0]
+    assert (r0["round"], r0["beta"], r0["model"], r0["sha12"]) == (0, 1.0, "e2e-r0.onnx", sha)
+    assert r0["train_json"] == str(tj) and r0["train_data"] == "t" * 12 and r0["samples"] == {"train": 8, "val": 1}
+    assert r0["bundles"] == ["bc", "dart"] and r0["val"]["all"]["n"] == 86
+
+
+def test_run_dagger_keeps_a_matching_round_0_and_redoes_a_stale_one(tmp_path):
+    calls = {"collect": [], "train": [], "export": [], "validate": []}
+    sha = _start_model(tmp_path / "e2e-r0.onnx")
+    kept = {"round": 0, "beta": 1.0, "model": "e2e-r0.onnx", "sha12": sha, "val": {"all": {"route_completion": 0.42}}}
+    (tmp_path / "rounds.json").write_text(json.dumps([kept]))
+    rounds = run_dagger(tmp_path / "e2e-r0.onnx", [tmp_path / "bc"], tmp_path, rounds=1, version="1.1.0-dev",
+                        **_fakes(calls))
+    assert calls["validate"] == ["e2e-r1.onnx"] and rounds[0]["val"] == kept["val"]  # 같은 모델이면 다시 재지 않는다
+
+    calls = {"collect": [], "train": [], "export": [], "validate": []}
+    (tmp_path / "rounds.json").write_text(json.dumps([{**kept, "sha12": "old" * 4}]))  # 다른 시작 모델의 기록
+    rounds = run_dagger(tmp_path / "e2e-r0.onnx", [tmp_path / "bc"], tmp_path, rounds=1, version="1.1.0-dev",
+                        **_fakes(calls))
+    assert calls["validate"] == ["e2e-r0.onnx", "e2e-r1.onnx"] and rounds[0]["sha12"] == sha
+
+
+def test_run_dagger_refuses_to_replace_another_round_0_model(tmp_path):
+    _start_model(tmp_path / "dagger" / "e2e-r0.onnx", b"other model")
+    _start_model(tmp_path / "bc-model" / "start.onnx")
+    with pytest.raises(ValueError, match="라운드 0"):
+        run_dagger(tmp_path / "bc-model" / "start.onnx", [tmp_path / "bc"], tmp_path / "dagger", rounds=1,
+                   version="1.1.0-dev", **_fakes({"collect": [], "train": [], "export": [], "validate": []}))
 
 
 def test_round_seeds_are_training_dev_seeds_only():

@@ -6,7 +6,9 @@ DAgger는 학생이 실제로 가는 상태를 모아 선생님 라벨을 붙인
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import shutil
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -68,10 +70,40 @@ def pick_final(rounds: Sequence[dict]) -> dict:
     return max(rounds, key=lambda r: (r["val"]["all"]["route_completion"], -r["val"]["all"]["crash"]))
 
 
+def _sha12(p: Path) -> str:
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()[:12]
+
+
+def _round0(start: Path, out: Path, history: list[dict], validate_fn, *, workers: int, real_dir: Path | None,
+            start_train_json: Path | None) -> dict:
+    """시작 모델(행동 복제)을 라운드 0으로 기록한다 — 확정 규칙이 '라운드 0~N 중 최고'라서(4단계 b 최종 검토 Important 2).
+    같은 모델의 기록이 있으면 그대로 쓰고, 다른 모델의 기록이면 다시 잰다. out 밖의 모델은 e2e-r0.onnx로 복사한다."""
+    sha = _sha12(start)
+    old = next((h for h in history if h.get("round") == 0), None)
+    if old is not None and old.get("sha12") == sha:
+        return old
+    t0 = time.perf_counter()
+    dst = out / "e2e-r0.onnx"
+    if Path(start).resolve() != dst.resolve():
+        if dst.exists() and _sha12(dst) != sha:
+            raise ValueError(f"{out}에 다른 라운드 0 모델(e2e-r0.onnx)이 있습니다 — 다른 --out을 쓰세요")
+        shutil.copyfile(start, dst)
+        shutil.copyfile(Path(start).with_suffix(".json"), dst.with_suffix(".json"))
+    val = validate_fn(dst, out / "val-r0", workers=workers, real_dir=real_dir)
+    entry: dict = {"round": 0, "beta": 1.0, "model": dst.name, "sha12": sha}
+    if start_train_json is not None:
+        info = json.loads(Path(start_train_json).read_text("utf-8"))
+        entry.update({"train_json": str(start_train_json), "bundles": [Path(b).name for b in info.get("bundles", [])],
+                      "train_data": info.get("train_data"), "samples": info.get("samples"),
+                      "train_val_ade": (info.get("val") or [{}])[-1].get("ade")})
+    return {**entry, "val": val, "seconds": round(time.perf_counter() - t0, 1)}
+
+
 def run_dagger(start_model: Path, base_bundles: Sequence[Path], out: Path, *, rounds: int = 3, workers: int = 4,
                real_dir: Path | None = None, collect_fn=None, train_fn=None, export_fn=None, validate_fn=None,
-               train_kw: dict | None = None, version: str) -> list[dict]:
-    """version = 라운드 모델의 개발 버전 이름(예: 1.1.0-dev). 확정은 avp.e2e.finalize."""
+               train_kw: dict | None = None, version: str, start_train_json: Path | None = None) -> list[dict]:
+    """version = 라운드 모델의 개발 버전 이름(예: 1.1.0-dev). 확정은 avp.e2e.finalize.
+    start_train_json = 시작 모델의 학습 기록(train.json) — 주면 라운드 0 기록에 학습 데이터·표본 수가 들어간다."""
     from avp.e2e.collect import collect
     from avp.e2e.export import export_onnx
     from avp.e2e.train import train
@@ -84,9 +116,12 @@ def run_dagger(start_model: Path, base_bundles: Sequence[Path], out: Path, *, ro
     out.mkdir(parents=True, exist_ok=True)
     log_path = out / "rounds.json"
     history: list[dict] = json.loads(log_path.read_text("utf-8")) if log_path.exists() else []
-    history = [h for h in history if h.get("round", 0) == 0]  # 행동 복제(라운드 0) 기록은 남기고 DAgger는 새로
+    r0 = _round0(Path(start_model), out, history, validate_fn, workers=workers, real_dir=real_dir,
+                 start_train_json=start_train_json)
+    history = [{**r0, "rounds_planned": rounds}]  # DAgger 라운드는 새로 — 끊긴 채 확정되지 않게 계획 라운드 수를 남긴다
+    log_path.write_text(json.dumps(history, ensure_ascii=False, indent=1), "utf-8")
     bundles = [Path(b) for b in base_bundles]
-    student = Path(start_model)
+    student = out / r0["model"]
     for r in range(1, rounds + 1):
         t0 = time.perf_counter()
         beta = BETAS[min(r, len(BETAS)) - 1]
@@ -102,7 +137,7 @@ def run_dagger(start_model: Path, base_bundles: Sequence[Path], out: Path, *, ro
                         "train_json": str(out / f"model-r{r}" / "train.json"),
                         "bundles": [b.name for b in bundles], "train_data": info.get("train_data"),
                         "samples": info.get("samples"), "train_val_ade": (info.get("val") or [{}])[-1].get("ade"),
-                        "val": val, "seconds": round(time.perf_counter() - t0, 1)})
+                        "val": val, "seconds": round(time.perf_counter() - t0, 1), "rounds_planned": rounds})
         log_path.write_text(json.dumps(history, ensure_ascii=False, indent=1), "utf-8")
         student = onnx
     return history

@@ -37,6 +37,18 @@ def measure_act_ms(onnx: Path, seeds=ACT_SEEDS, density: str = ACT_DENSITY) -> d
             "note": f"작업자 1개, dev-{density} 시드 {seeds[0]}~{seeds[-1]}, 캡처·전처리·신호·추론·추종 포함"}
 
 
+def _check_rounds_complete(rounds: list[dict]) -> None:
+    """확정 규칙은 '라운드 0~N 중 최고'다. 기록이 빠지면 고르는 범위가 말없이 줄어드므로 거부한다(4단계 b 최종 검토 Important 2)."""
+    nums = sorted(r["round"] for r in rounds)
+    if not nums or nums[0] != 0:
+        raise ValueError("라운드 0(행동 복제) 기록이 없습니다 — avp e2e dagger가 시작 모델을 라운드 0으로 검증·기록합니다")
+    if nums != list(range(nums[-1] + 1)):
+        raise ValueError(f"라운드 번호가 비었습니다: {nums}")
+    planned = {r["rounds_planned"] for r in rounds if r.get("rounds_planned") is not None}
+    if planned and nums[-1] != max(planned):
+        raise ValueError(f"DAgger가 끝나지 않았습니다: 라운드 {nums[-1]}까지 기록, 계획 {max(planned)}라운드")
+
+
 def finalize(dagger_dir: Path, version: str, models_dir: Path, *,
              act_fn: Callable[[Path], dict] = measure_act_ms) -> dict:
     dagger_dir, models_dir = Path(dagger_dir), Path(models_dir)
@@ -44,6 +56,7 @@ def finalize(dagger_dir: Path, version: str, models_dir: Path, *,
     if dst.exists() or dst.with_suffix(".json").exists():
         raise ValueError(f"이미 확정된 버전입니다: {dst.name} — 확정은 버전당 한 번")
     rounds = json.loads((dagger_dir / "rounds.json").read_text("utf-8"))
+    _check_rounds_complete(rounds)
     best = pick_final(rounds)
     src = dagger_dir / best["model"]
     src_meta = json.loads(src.with_suffix(".json").read_text("utf-8"))

@@ -147,6 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     e2d.add_argument("--real-dir", default=None)
     e2d.add_argument("--workers", type=int, default=4)
     e2d.add_argument("--version", required=True, help="라운드 모델의 개발 버전 이름(예: 1.1.0-dev)")
+    e2d.add_argument("--start-train-json", default=None, help="시작 모델의 train.json — 라운드 0 기록에 학습 데이터·표본 수")
     e2f = e2_sub.add_parser("finalize", help="버전 확정: rounds.json에서 확정 규칙으로 고른 라운드 → models/e2e-<버전>")
     e2f.add_argument("--dagger-dir", required=True)
     e2f.add_argument("--version", required=True, help="확정 버전(예: 1.1.0)")
@@ -460,7 +461,8 @@ def main(argv: list[str] | None = None) -> int:
 
                 rounds = run_dagger(Path(args.start), [Path(b) for b in args.bundles], Path(args.out),
                                     rounds=args.rounds, workers=args.workers,
-                                    real_dir=Path(args.real_dir) if args.real_dir else None, version=args.version)
+                                    real_dir=Path(args.real_dir) if args.real_dir else None, version=args.version,
+                                    start_train_json=Path(args.start_train_json) if args.start_train_json else None)
                 best = pick_final(rounds)
                 print(f"DAgger {len(rounds)}라운드 끝 — 검증 완주율 최고: 라운드 {best['round']} ({best['model']})")
             elif args.e2e_cmd == "finalize":

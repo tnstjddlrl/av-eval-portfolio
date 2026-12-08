@@ -64,3 +64,31 @@ def test_finalize_leaves_nothing_when_measurement_fails(tmp_path):  # 실패 뒤
     with pytest.raises(RuntimeError):
         finalize(d, "1.1.0", tmp_path / "models", act_fn=boom)
     assert not list((tmp_path / "models").glob("e2e-1.1.0*")) if (tmp_path / "models").exists() else True
+
+
+def _drop_rounds(d, keep):
+    rounds = [r for r in json.loads((d / "rounds.json").read_text()) if r["round"] in keep]
+    (d / "rounds.json").write_text(json.dumps(rounds))
+
+
+def test_finalize_refuses_without_round_0(tmp_path):  # 최종 검토 Important 2: README 순서면 라운드 0 기록이 빠졌다
+    d = _dagger_dir(tmp_path, rc=(0.48, 0.52, 0.50))
+    _drop_rounds(d, {1, 2})
+    with pytest.raises(ValueError, match="라운드 0"):
+        finalize(d, "1.1.0", tmp_path / "models", act_fn=lambda onnx: {})
+
+
+def test_finalize_refuses_a_gap_in_round_numbers(tmp_path):
+    d = _dagger_dir(tmp_path, rc=(0.48, 0.52, 0.50))
+    _drop_rounds(d, {0, 2})
+    with pytest.raises(ValueError, match="비었"):
+        finalize(d, "1.1.0", tmp_path / "models", act_fn=lambda onnx: {})
+
+
+def test_finalize_refuses_an_unfinished_dagger(tmp_path):  # 중간에 끊긴 DAgger(3라운드 계획 중 2까지)
+    d = _dagger_dir(tmp_path, rc=(0.48, 0.52, 0.50))
+    rounds = json.loads((d / "rounds.json").read_text())
+    (d / "rounds.json").write_text(json.dumps([{**r, "rounds_planned": 3} for r in rounds]))
+    with pytest.raises(ValueError, match="끝나지"):
+        finalize(d, "1.1.0", tmp_path / "models", act_fn=lambda onnx: {})
+    assert not (tmp_path / "models").exists()
