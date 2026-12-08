@@ -5,7 +5,8 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
-from avp.control import accel_to_throttle, curve_speed_limit, project_to_path, pure_pursuit, rear_axle, steer_to_action
+from avp.control import (PEDAL_A, accel_to_throttle, curve_speed_limit, project_to_path, pure_pursuit, rear_axle,
+                         steer_to_action)
 from avp.frenet import Weights, generate, predict_xy, select, to_xy, touches_lines
 from avp.sim.extract import (STEER_SIGN, current_lane_no, lane_options, max_steer_rad, others_state,
                              planning_solid_points, reference_path)
@@ -27,18 +28,51 @@ class V2Params:
     lane_change: float = 2.0  # 비용 가중치: 차선 변경
     speed: float = 1.0  # 비용 가중치: 원하는 속도와의 차이
     change_length: float = 10.0  # 차선 변경 후보의 앞뒤 충돌 검사 길이 m (유지 후보는 5.5m)
+    # 1.1.0(결정 기록 0016): 1.0.0은 매 걸음 가속도 0에서 다시 계획해 출발·재출발이 굼떴다(3초 뒤 2.6 m/s).
+    # 가속만 빠르게 하면 앞차와 1m만 띄우는 약점이 드러나 추돌이 늘어(개발용 30장면 3 → 10) 넷을 함께 바꾼다.
+    carry_max: float = 1.5  # 지난 걸음에 낸 가속(양수만)을 이 상한까지 다음 계획의 시작 가속도로 (0 = 이어받지 않음)
+    headway: float = 1.0  # 같은 줄 앞차와 내 속도 × 이 시간(초)만큼 더 띄운다
+    standstill: float = 1.0  # 앞차와 더 띄울 정지 여유(m)
+    follow_lead: bool = True  # 목표 속도 후보에 앞차 속도를 더한다(느린 앞차를 바로 따라 출발)
+
+
+V2_1_0_0 = V2Params(carry_max=0.0, headway=0.0, standstill=0.0, follow_lead=False)  # v2 1.0.0 — e2e 규칙 판 1·2의 선생님
+_V1_1_FIELDS = ("carry_max", "headway", "standstill", "follow_lead")
+
+
+def carried_accel(acc: float, cap: float) -> float:
+    """다음 계획이 시작할 가속도. 양수만, cap과 페달이 낼 수 있는 만큼만.
+
+    제동은 이어받지 않는다 — 멈추기 직전 음의 가속도로 시작하면 모든 후보가 뒤로 가 비상 제동에 갇히고,
+    앞차 급정지 재현에서 이어받으면 추돌했다.
+    """
+    return float(np.clip(acc, 0.0, min(cap, PEDAL_A[-1])))
+
+
+def lead_speed(path: np.ndarray, ego_xy, ego_heading: float, others, half_width: float = 1.8) -> float | None:
+    """기준 경로 위 내 차 앞, 내 차의 가로 위치 ±half_width 안에서 가장 가까운 차의 진행 방향 속도(음수면 0). 없으면 None."""
+    if not others or len(path) < 2:
+        return None
+    e = project_to_path(path, np.asarray([ego_xy], dtype=float))[0]
+    sd = project_to_path(path, np.asarray([(o[0], o[1]) for o in others], dtype=float))
+    best = None
+    for (s, d), o in zip(sd, others):
+        if s > e[0] and abs(d - e[1]) < half_width and (best is None or s < best[0]):
+            best = (s, max(0.0, float(o[3]) * float(np.cos(o[2] - ego_heading))))
+    return None if best is None else best[1]
 
 
 class V2Frenet:
     name = "v2"
-    version = "1.0.0"
+    version = "1.1.0"  # 개발용 전체가 미리 정한 기준을 넘으면 이대로 시험용 한 번(결정 기록 0016)
     measures_act_time = True
 
     def __init__(self, params: V2Params = V2Params()):
         self.p = params
-        changed = {k: v for k, v in asdict(params).items() if v != getattr(V2Params(), k)}
-        if changed:
-            self.version = f"{type(self).version}+" + ",".join(f"{k}={v}" for k, v in sorted(changed.items()))
+        old = all(getattr(params, k) == getattr(V2_1_0_0, k) for k in _V1_1_FIELDS)
+        base, ref = ("1.0.0", V2_1_0_0) if old else (type(self).version, V2Params())
+        changed = {k: v for k, v in asdict(params).items() if v != getattr(ref, k)}
+        self.version = base + ("+" + ",".join(f"{k}={v}" for k, v in sorted(changed.items())) if changed else "")
         self.wheelbase = 2.5
         self.rear_offset = 0.0
         self.weights = Weights(lane_change=params.lane_change, speed=params.speed)
@@ -57,6 +91,7 @@ class V2Frenet:
         self.commit: int | None = None  # 진행 중인 차선 변경의 목표 차선 번호
         self.last_choice = None  # 마지막으로 고른 후보 (t, 세계 좌표 xy) — E2E 학습 라벨(규칙 판 1)용, 비상 감속이면 None
         self.last_label = None  # 실제로 따라간 경로를 같은 시각표로 (t, xy) — E2E 학습 라벨(규칙 판 2)용, 비상 감속이면 None
+        self.a0 = 0.0  # 다음 계획이 시작할 가속도(carried_accel)
 
     def _steer(self, env, path_xy: np.ndarray) -> float:
         a, p = env.agent, self.p
@@ -69,6 +104,7 @@ class V2Frenet:
         a, p = env.agent, self.p
         self.last_choice = None
         self.last_label = None
+        a0, self.a0 = self.a0, 0.0  # 비상 감속으로 끝나면 0 그대로
         path = reference_path(env, ahead_m=80.0)
         if len(path) < 2:
             return [0.0, accel_to_throttle(-p.emergency_decel)], None
@@ -91,13 +127,19 @@ class V2Frenet:
             k = min(1, len(path) - 1)
             psi = float(np.arctan2(path[k, 1] - path[0, 1], path[k, 0] - path[0, 0]))
             dd0 = v * float(np.sin(a.heading_theta - psi))
-        cands = generate(0.0, v, 0.0, d0, dd0, 0.0, offsets, [v_desired * k for k in p.v_steps], p.horizons)
+        others = others_state(env)
+        v_targets = [v_desired * k for k in p.v_steps]
+        if p.follow_lead:  # 느린 앞차 속도 후보 — 25 km/h 아래 후보가 없어 앞차가 빨라질 때까지 서 있던 것
+            lv = lead_speed(path, (float(a.position[0]), float(a.position[1])), float(a.heading_theta), others)
+            if lv is not None and lv < max(v_targets) - 0.5:
+                v_targets.append(lv)
+        cands = generate(0.0, v, a0, d0, dd0, 0.0, offsets, v_targets, p.horizons)
         cands = [c for c in cands if not touches_lines(to_xy(path, c.s, c.d), self.solid_pts, self.clearance)]
         if not cands:  # 모든 후보가 실선을 밟음 → 비상 감속
             return [self._steer(env, path), accel_to_throttle(-p.emergency_decel)], tuple(map(tuple, path[:20]))
-        pred = predict_xy(others_state(env), cands[0].t, path)  # 실제 진행 방향대로 예측
+        pred = predict_xy(others, cands[0].t, path)  # 실제 진행 방향대로 예측
         best = select(cands, pred, d_current=d_current, v_desired=v_desired, w=self.weights,
-                      change_length=p.change_length)
+                      change_length=p.change_length, headway=p.headway, standstill=p.standstill)
         if best is None:  # 모든 후보가 막힘 → 현재 차선을 따라 비상 감속 (Review Focus 2)
             return [self._steer(env, path), accel_to_throttle(-p.emergency_decel)], tuple(map(tuple, path[:20]))
         xy = to_xy(path, best.s, best.d)
@@ -115,5 +157,6 @@ class V2Frenet:
             self.last_label = (best.t, to_xy(path, best.s, np.full(len(best.s), best.d_target)))  # 같은 s, 중심선 위
         # 후보는 가속도 0에서 시작하므로 0.3초 뒤 속도로는 가속이 굼뜨다 → 1초 동안의 평균 가속도를 따른다
         acc = float(np.interp(1.0, best.t, best.v)) - v
+        self.a0 = carried_accel(acc, p.carry_max)
         plan = tuple((float(x), float(y)) for x, y in xy[::2][:20])
         return [self._steer(env, steer_path), accel_to_throttle(acc)], plan

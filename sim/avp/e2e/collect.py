@@ -122,14 +122,22 @@ def _code_commit() -> str:
     return code_version()
 
 
+def teacher_for(rules: int):
+    """규칙 판의 선생님. 판 1·2(e2e 1.0.0·1.1.0)는 v2 1.0.0 — v2를 고쳐도 그 데이터를 다시 모을 수 있게."""
+    from avp.drivers.v2_frenet import V2_1_0_0, V2Frenet
+
+    if rules not in (1, 2):
+        raise ValueError(f"규칙 판 {rules}의 선생님이 정해지지 않았습니다")
+    return V2Frenet(V2_1_0_0)
+
+
 def _job(job: tuple) -> str:
     """작업자 하나: 장면마다 새 env(결정론) → 수집 → 파일."""
-    from avp.drivers import DRIVERS
     from avp.runner import code_version
     from avp.sim.camera import CameraRig, camera_env_config
 
     kind, spec, out_dir, tag, every, noise, beta, student_path, seed, rules = job
-    teacher = DRIVERS["v2"]()
+    teacher = teacher_for(rules)
     student = None
     if student_path:
         from avp.drivers.e2e import OnnxStudent

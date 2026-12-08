@@ -242,3 +242,14 @@ def test_collect_cli_passes_the_rule_set(tmp_path, monkeypatch):  # 판 1 데이
     assert main(["e2e", "collect", "--seeds", "0", "--out", str(tmp_path), "--rules", "1"]) == 0
     assert main(["e2e", "collect", "--seeds", "0", "--out", str(tmp_path)]) == 0
     assert seen == [1, 2]
+
+
+def test_rule_sets_1_and_2_keep_the_v2_1_0_0_teacher():  # 1.0.0·1.1.0 데이터를 다시 모을 수 있게
+    from avp.drivers.v2_frenet import V2_1_0_0
+    from avp.e2e.collect import teacher_for
+
+    for r in (1, 2):
+        t = teacher_for(r)
+        assert t.name == "v2" and t.version == "1.0.0" and t.p == V2_1_0_0
+    with pytest.raises(ValueError, match="규칙 판"):
+        teacher_for(3)

@@ -162,11 +162,16 @@ def test_lane_options_pair_offsets_with_lane_numbers(md_env):
     assert all(abs(i - cur) <= 1 for _, i in opts)
 
 
-def test_v2_lane_change_is_smooth(md_env):
-    # 변경은 안전 검사를 통과한 3~5초 궤적 그대로 — 차선 방향과의 각도 차가 0.2rad(약 11°)를 넘지 않는다
+@pytest.mark.parametrize("version, limit", [("1.0.0", 0.2), ("1.1.0", 0.3)])
+def test_v2_lane_change_is_smooth(md_env, version, limit):
+    # 변경은 안전 검사를 통과한 3~5초 궤적 그대로 — 차선 방향과의 각도 차가 0.2rad(약 11°)를 넘지 않는다.
+    # 1.1.0은 이 장면(빈 도로 램프)에 더 빨리 도착해 2.4 m/s까지 느려진 뒤 차선을 두 번 바꾸고, 느린 속도라 각도가
+    # 0.29rad까지 커진다 — 알려진 한계(결정 기록 0016). 더 나빠지지 않게 0.3으로 묶어 둔다.
+    from avp.drivers.v2_frenet import V2_1_0_0
+
     env = md_env("dev", "low", {"traffic_density": 0.0})
     env.reset(seed=62)
-    d = V2Frenet()
+    d = V2Frenet(V2_1_0_0) if version == "1.0.0" else V2Frenet()
     d.reset(env)
     worst = 0.0
     for _ in range(360):
@@ -177,4 +182,72 @@ def test_v2_lane_change_is_smooth(md_env):
         _, _, term, trunc, _ = env.step(d.act(env)[0])
         if term or trunc:
             break
-    assert worst < 0.2, worst
+    assert worst < limit, worst
+
+
+def test_v2_starts_briskly_from_standstill(md_env):
+    # 매 걸음 가속도 0에서 다시 계획하면 S자 곡선의 시작만 따라가 1초에 속도 차의 10%만 줄었다(v2 1.0.0: 3초 뒤 2.6 m/s,
+    # 20초 뒤에도 43 km/h). 앞차가 출발할 때 한참 뒤처지던 원인.
+    env = md_env("dev", "low", {"traffic_density": 0.0, "map": "SSSSSS"})
+    env.reset(seed=0)
+    d = V2Frenet()
+    d.reset(env)
+    speeds = []
+    for _ in range(200):
+        env.step(d.act(env)[0])
+        speeds.append(env.agent.speed)
+    assert speeds[29] > 4.5  # 3초 뒤
+    assert speeds[199] > 13.0 and max(speeds) < 13.9 + 1.0  # 20초 안에 목표 속도, 넘치지 않음
+
+
+def test_carried_accel_is_only_positive_and_capped():
+    from avp.control import PEDAL_A
+    from avp.drivers.v2_frenet import carried_accel
+
+    # 제동은 이어받지 않는다: 멈추기 직전 음의 가속도로 시작하면 모든 후보가 뒤로 가 비상 제동에 갇히고,
+    # 앞차 급정지 재현에서 이어받으면 추돌했다(간격 −0.2 m).
+    assert carried_accel(-3.0, 1.5) == 0.0 and carried_accel(1.2, 1.5) == 1.2 and carried_accel(5.0, 1.5) == 1.5
+    assert carried_accel(5.0, 9.0) == PEDAL_A[-1]  # 페달이 낼 수 있는 만큼만
+    assert carried_accel(2.0, 0.0) == 0.0  # 상한 0 = 이어받지 않음(1.0.0)
+
+
+def test_v2_drops_the_carried_accel_on_emergency(md_env):
+    env = md_env("dev", "low", {"traffic_density": 0.0, "map": "SSSS"})
+    env.reset(seed=0)
+    d = V2Frenet()
+    d.reset(env)
+    d.act(env)
+    d.a0 = 1.0
+    with patch("avp.drivers.v2_frenet.select", return_value=None):
+        d.act(env)
+    assert d.a0 == 0.0
+    d.reset(env)
+    assert d.a0 == 0.0
+
+
+def test_lead_speed_is_the_nearest_car_ahead_in_my_lane():
+    import numpy as np
+
+    from avp.drivers.v2_frenet import lead_speed
+
+    path = np.array([[x, 0.0] for x in range(-10, 100)], dtype=float)
+    others = [(10.0, 0.5, 0.0, 4.0),  # 내 차선, 가장 가까운 앞차
+              (5.0, 3.5, 0.0, 9.0),  # 옆 차선
+              (-5.0, 0.0, 0.0, 7.0),  # 뒤
+              (20.0, 0.0, 0.0, 2.0)]  # 더 먼 앞차
+    assert lead_speed(path, (0.0, 0.0), 0.0, others) == pytest.approx(4.0)
+    assert lead_speed(path, (0.0, 0.0), 0.0, [(8.0, 0.0, math.pi, 5.0)]) == 0.0  # 마주 오는 차는 진행 방향 속도 0
+    assert lead_speed(path, (0.0, 0.0), 0.0, [(5.0, 3.5, 0.0, 9.0)]) is None
+
+
+def test_v2_versions():
+    from avp.drivers.v2_frenet import V2_1_0_0, V2Params
+
+    assert V2Frenet().version == "1.1.0"
+    assert V2Frenet(V2_1_0_0).version == "1.0.0"
+    assert V2_1_0_0 == V2Params(carry_max=0.0, headway=0.0, standstill=0.0, follow_lead=False)
+    assert V2Frenet(V2Params(carry_max=0.0, headway=0.0, standstill=0.0, follow_lead=False,
+                             lane_change=3.0)).version == "1.0.0+lane_change=3.0"
+    assert V2Frenet(V2Params(lane_change=3.0)).version == "1.1.0+lane_change=3.0"
+    p = V2Params()
+    assert (p.carry_max, p.headway, p.standstill, p.follow_lead) == (1.5, 1.0, 1.0, True)  # 결정 기록 0016

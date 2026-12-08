@@ -102,3 +102,41 @@ def test_lane_change_needs_a_bigger_gap_than_lane_keeping():
     pred = predict([(25.0, 0.0, 3.0), (-8.0, 3.5, 12.0)], cands[0].t)
     assert select(cands, pred, d_current=0.0, v_desired=14.0, change_length=5.5).d_target == 3.5
     assert select(cands, pred, d_current=0.0, v_desired=14.0, change_length=10.0).d_target == 0.0
+
+
+def _steady(v):
+    return generate(0, v, 0, 0, 0, 0, d_targets=[0.0], v_targets=[v], horizons=[3.0])[0]
+
+
+def test_collides_keeps_a_time_gap_to_the_car_ahead():  # v2 1.1.0: 앞차와 1m만 띄우던 것(결정 기록 0016)
+    from avp.frenet import collides
+
+    c = _steady(10.0)
+    ahead = np.stack([6.0 + 10.0 * c.t, np.zeros_like(c.t)], -1)[None]  # 같은 속도, 중심 6m 앞(범퍼 약 1.4m)
+    behind = np.stack([-6.0 + 10.0 * c.t, np.zeros_like(c.t)], -1)[None]
+    assert not collides(c, ahead) and not collides(c, ahead, headway=0.0, standstill=0.0)  # 1.0.0 그대로
+    assert collides(c, ahead, headway=1.0)  # 10 m/s × 1초 = 10m를 더 띄워야 함
+    assert not collides(c, behind, headway=1.0, standstill=1.0)  # 뒤차에는 간격을 더하지 않는다
+
+
+def test_collides_keeps_a_margin_when_stopped():
+    from avp.frenet import collides
+
+    c = _steady(0.0)
+    stopped = np.stack([6.0 + 0.0 * c.t, np.zeros_like(c.t)], -1)[None]
+    assert not collides(c, stopped) and collides(c, stopped, standstill=1.0)
+
+
+def test_select_passes_the_time_gap():
+    # 같은 속도 앞차가 중심 16m 앞: 그대로(10 m/s)는 1초 간격(5.5 + 10m)을 지키지만, 14 m/s로 빨라지면 못 지킨다
+    cands = generate(0, 10, 0, 0, 0, 0, d_targets=[0.0], v_targets=[10.0, 14.0], horizons=[3.0])
+    pred = np.stack([16.0 + 10.0 * cands[0].t, np.zeros_like(cands[0].t)], -1)[None]
+    assert select(cands, pred, d_current=0.0, v_desired=14.0).v_target == 14.0
+    assert select(cands, pred, d_current=0.0, v_desired=14.0, headway=1.0).v_target == 10.0
+
+
+def test_select_has_nothing_when_already_inside_the_time_gap():  # 이미 간격 안이면 상위(v2)가 비상 감속 — 끼어들기 대응
+    cands = generate(0, 10, 0, 0, 0, 0, d_targets=[0.0], v_targets=[0.0, 10.0], horizons=[3.0])
+    pred = np.stack([12.0 + 10.0 * cands[0].t, np.zeros_like(cands[0].t)], -1)[None]
+    assert select(cands, pred, d_current=0.0, v_desired=10.0) is not None
+    assert select(cands, pred, d_current=0.0, v_desired=10.0, headway=1.0) is None
