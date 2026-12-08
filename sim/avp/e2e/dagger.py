@@ -35,10 +35,22 @@ def episode_summary(eps: Sequence[dict]) -> dict:
 
 
 def _teacher_summary(data_dir: Path, scene_ids: Sequence[str]) -> dict:
+    """같은 장면의 선생님 결과. v2가 새 판으로 바뀌어도 선생님 판(규칙 판 1·2는 1.0.0)의 기록만 — 지금 runs/v2가
+    다른 판이면 보관 폴더(archive/v2-<판>)에서 찾는다. 그 판 기록이 없는 장면은 세지 않는다."""
+    from avp.e2e.collect import teacher_for
+    from avp.e2e.rules import CURRENT
     from avp.frames import read_gz_json
 
-    eps = [read_gz_json(p) for sid in scene_ids if (p := Path(data_dir) / "runs" / "v2" / f"{sid}.json.gz").exists()]
-    return episode_summary(eps)
+    version = teacher_for(CURRENT).version
+    roots = (Path(data_dir) / "runs" / "v2", Path(data_dir) / "archive" / f"v2-{version}" / "runs" / "v2")
+    eps = []
+    for sid in scene_ids:
+        for root in roots:
+            p = root / f"{sid}.json.gz"
+            if p.exists() and (ep := read_gz_json(p))["meta"]["driver_version"] == version:
+                eps.append(ep)
+                break
+    return episode_summary(eps) | {"version": version}
 
 
 def validate(model: Path, out_dir: Path, *, seeds: Sequence[int] = VAL_SEEDS, densities: Sequence[str] = DENSITIES,

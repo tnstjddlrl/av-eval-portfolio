@@ -132,3 +132,20 @@ def test_validate_refuses_test(tmp_path):  # Review Focus 2
         validate(tmp_path / "m.onnx", tmp_path, seeds=[10000])
     with pytest.raises(ValueError, match="검증"):
         validate(tmp_path / "m.onnx", tmp_path, seeds=[5])  # 학습 시드는 검증에 쓰지 않는다
+
+
+def test_teacher_summary_uses_the_teacher_version_even_after_v2_moves_on(tmp_path):
+    # v2가 1.1.0으로 바뀌어도 e2e 선생님은 1.0.0 — 검증의 '선생님 결과'는 보관 폴더의 1.0.0을 읽어야 한다(결정 기록 0016)
+    from avp.e2e.dagger import _teacher_summary
+    from avp.frames import write_gz_json
+
+    def ep(root, sid, version, outcome):
+        root.mkdir(parents=True, exist_ok=True)
+        write_gz_json({"meta": {"scene_id": sid, "driver_version": version}, "outcome": outcome,
+                       "metrics": {"route_completion": 1.0 if outcome == "arrived" else 0.5}}, root / f"{sid}.json.gz")
+
+    ep(tmp_path / "runs" / "v2", "dev-low-00080", "1.1.0", "arrived")
+    ep(tmp_path / "archive" / "v2-1.0.0" / "runs" / "v2", "dev-low-00080", "1.0.0", "crash_vehicle")
+    ep(tmp_path / "runs" / "v2", "dev-low-00081", "1.1.0", "arrived")  # 1.0.0 결과가 없으면 세지 않는다
+    s = _teacher_summary(tmp_path, ["dev-low-00080", "dev-low-00081"])
+    assert s["n"] == 1 and s["crash"] == 1.0 and s["version"] == "1.0.0"
