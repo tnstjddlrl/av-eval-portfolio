@@ -71,6 +71,7 @@ uv run python -m avp real-scenes --split dev                            # 정지
 uv run python -m avp run --driver v1 --split dev --density real         # reference / human / v1 / v2
 uv run python -m avp mapcheck --split dev --out ../data                 # 지도 결함 검사
 uv run python -m avp ledger runs                                        # 실행·데이터 원장 (run이 성공하면 자동 기록)
+uv run python -m avp relabel                                            # 저장된 결과의 충돌 유형 다시 분류 미리 보기 (--apply로 적용·원장 기록, 결정 기록 0017)
 uv run python -m avp analyze --dry-run                                  # 실패 분석 묶음과 최대 비용 미리 보기 (키 불필요)
 uv run python -m avp analyze --driver v2 --budget-usd 6                 # 실패 분석 AI 에이전트 (키: 저장소 루트 claudekey, git 제외)
 uv run python -m avp analysis accept                                    # data/analysis/*.review.md 에서 '검증: 예'인 것만 공개 대상으로
