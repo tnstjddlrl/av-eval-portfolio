@@ -265,9 +265,11 @@ def test_v2_reports_why_it_brakes(md_env):  # 비상 감속의 갈래와 막은 
     named = [("car-a", (0.0, 0.0, 0.0, 0.0)), ("car-b", (1.0, 0.0, 0.0, 0.0))]
     with patch("avp.drivers.v2_frenet.others_named", return_value=named), \
             patch("avp.drivers.v2_frenet.select", return_value=None), \
-            patch("avp.drivers.v2_frenet.blockers", return_value=[1]):
+            patch("avp.drivers.v2_frenet.blockers", return_value=[1]) as count:
         _, plan = d.act(env)
-    assert d.last_mode == MODE_BLOCKED and d.last_blockers == ("car-b",)
+        assert count.call_count == 0  # 막은 물체는 기록할 때 센다 — 운전자의 계산 시간에 넣지 않음
+        assert d.last_mode == MODE_BLOCKED and d.last_blockers == ("car-b",) and d.last_blockers == ("car-b",)
+        assert count.call_count == 1
     assert plan is not None  # 비상 감속 때 '계획' 자리에는 기준 경로 앞 20점 — mode로 구분한다
     with patch("avp.drivers.v2_frenet.touches_lines", return_value=True):
         d.act(env)

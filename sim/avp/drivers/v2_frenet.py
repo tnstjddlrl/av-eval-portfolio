@@ -94,7 +94,23 @@ class V2Frenet:
         self.last_label = None  # 실제로 따라간 경로를 같은 시각표로 (t, xy) — E2E 학습 라벨(규칙 판 2)용, 비상 감속이면 None
         self.a0 = 0.0  # 다음 계획이 시작할 가속도(carried_accel)
         self.last_mode = MODE_PLAN  # 마지막 판단 갈래(avp.frames.MODE_*) — 실행기가 프레임마다 기록
-        self.last_blockers: tuple[str, ...] = ()  # 모든 후보가 막혔을 때 막은 물체 이름(막은 후보가 많은 순)
+        self._blocked = None  # 모든 후보가 막힌 걸음의 (후보, 예측, 이름, 현재 d) — 막은 물체는 읽을 때 센다
+        self._blockers: tuple[str, ...] | None = None
+
+    @property
+    def last_blockers(self) -> tuple[str, ...]:
+        """모든 후보가 막혔을 때 막은 물체 이름(막은 후보가 많은 순). 실행기가 act의 시간을 잰 뒤에 읽으므로
+        진단 계산이 운전자의 계산 시간에 들어가지 않는다."""
+        if self._blockers is None:
+            if self._blocked is None:
+                self._blockers = ()
+            else:
+                cands, pred, names, d_current = self._blocked
+                p = self.p
+                self._blockers = tuple(names[i] for i in blockers(
+                    cands, pred, d_current=d_current, change_length=p.change_length, headway=p.headway,
+                    standstill=p.standstill))
+        return self._blockers
 
     def _steer(self, env, path_xy: np.ndarray) -> float:
         a, p = env.agent, self.p
@@ -107,7 +123,7 @@ class V2Frenet:
         a, p = env.agent, self.p
         self.last_choice = None
         self.last_label = None
-        self.last_mode, self.last_blockers = MODE_PLAN, ()
+        self.last_mode, self._blocked, self._blockers = MODE_PLAN, None, None
         a0, self.a0 = self.a0, 0.0  # 비상 감속으로 끝나면 0 그대로
         path = reference_path(env, ahead_m=80.0)
         if len(path) < 2:
@@ -149,9 +165,7 @@ class V2Frenet:
                       change_length=p.change_length, headway=p.headway, standstill=p.standstill)
         if best is None:  # 모든 후보가 막힘 → 현재 차선을 따라 비상 감속 (Review Focus 2)
             self.last_mode = MODE_BLOCKED
-            self.last_blockers = tuple(named[i][0] for i in blockers(
-                cands, pred, d_current=d_current, change_length=p.change_length, headway=p.headway,
-                standstill=p.standstill))
+            self._blocked = (cands, pred, [n for n, _ in named], d_current)
             return [self._steer(env, path), accel_to_throttle(-p.emergency_decel)], tuple(map(tuple, path[:20]))
         xy = to_xy(path, best.s, best.d)
         self.last_choice = (best.t, xy)
