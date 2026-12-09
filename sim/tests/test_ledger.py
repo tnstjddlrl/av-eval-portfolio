@@ -225,3 +225,57 @@ def test_old_ledger_gains_model_columns_and_import_fills_them(tmp_path):
     assert import_existing(conn, data) == []  # 새 실행은 만들지 않고
     run = {r["id"]: r for r in list_runs(conn)}[rid]
     assert (run["model"], run["train_data"]) == ("e2e-1.0.0.onnx@4afd9ce0c2cb", "4159a1be2298")  # 빈 칸만 채운다
+
+
+def _write_side_crash(data: Path) -> Path:
+    """중심은 옆 차로 차가 더 가깝지만 실제로 닿은 것은 뒤차인, 옛 규칙으로 '측면 충돌'이라 적힌 결과 파일."""
+    from avp.frames import Agent, Ego, Episode, Frame
+
+    ep = _episode("test-mid-10000", "test", "mid", 10000, "v2", 3, 0, "crash_vehicle")
+    me = Ego(x=0.0, y=0.0, heading=0.0, speed=0.0, steer=0.0, throttle=-0.37)
+    others = (Agent(1, 0.5, 3.4, 0, 4.5, 1.85, 0.0), Agent(2, -4.5, 0.3, 0, 4.5, 1.85, 6.0))
+    frames = ep.frames[:-1] + (Frame(t=ep.frames[-1].t, ego=me, others=others, plan=None),)
+    ep = Episode(meta=replace(ep.meta, driver_version="1.1.0"), frames=frames, outcome="crash_vehicle",
+                 metrics=ep.metrics, failure={"kind": "측면 충돌", "block": "S"})
+    path = data / "runs" / "v2" / "test-mid-10000.json.gz"
+    write_gz_json(episode_to_json(ep), path)
+    return path
+
+
+def test_relabel_keeps_the_run_lineage(tmp_path):  # 결정 기록 0017: 다시 분류해도 계보는 원래 실행으로
+    from avp.ledger import relabel
+
+    data = tmp_path / "data"
+    path = _write_side_crash(data)
+    conn = connect(data / "ledger.sqlite")
+    run = record_run(conn, origin="recorded", command="run", started_at="t1", finished_at="t1", episode_paths=[path],
+                     data_dir=data)
+    before = path.read_bytes()
+    plan = relabel(conn, data, at="2026-12-09", command="relabel", apply=False)
+    assert [(c["file"], c["old_kind"], c["new_kind"]) for c in plan] == [("runs/v2/test-mid-10000.json.gz", "측면 충돌", "후방 추돌")]
+    assert path.read_bytes() == before  # 미리 보기는 파일을 건드리지 않음
+    done = relabel(conn, data, at="2026-12-09", command="relabel", apply=True)
+    ep = read_gz_json(path)
+    assert ep["failure"] == {"kind": "후방 추돌", "block": "S"} and len(done) == 1
+    lin = lineage(conn, data)
+    assert lin["unrecorded"] == 0 and lin["groups"]["v2|test|mid"] == [{"run": run, "episodes": 1}]
+    assert lin["relabeled"] == 1
+    row = conn.execute("SELECT old_kind, new_kind, rule FROM relabels").fetchone()
+    assert (row[0], row[1]) == ("측면 충돌", "후방 추돌") and "0017" in row[2]
+    assert relabel(conn, data, at="2026-12-10", command="relabel", apply=True) == []  # 다시 돌려도 그대로
+
+
+def test_relabel_command_previews_then_applies(tmp_path, capsys):
+    from avp import __main__ as cli
+
+    data = tmp_path / "data"
+    path = _write_side_crash(data)
+    cli.main(["ledger", "import", "--data", str(data)])
+    capsys.readouterr()
+    cli.main(["relabel", "--data", str(data)])
+    out = capsys.readouterr().out
+    assert "v2 시험용: 측면 충돌 → 후방 추돌 1" in out and "미리 보기" in out
+    assert read_gz_json(path)["failure"]["kind"] == "측면 충돌"
+    cli.main(["relabel", "--data", str(data), "--apply"])
+    assert "다시 쓴 결과 파일 1개" in capsys.readouterr().out
+    assert read_gz_json(path)["failure"]["kind"] == "후방 추돌"

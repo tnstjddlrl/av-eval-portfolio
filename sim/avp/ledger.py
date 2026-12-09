@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
-from avp.frames import read_gz_json
+from avp.frames import read_gz_json, write_gz_json
 
 SCHEMA_VERSION = 2  # 2: runs.model·train_data (학습 모델 운전자의 모델 id·학습 데이터 id)
 SPLIT_LABEL = {"dev": "개발용", "test": "시험용"}
@@ -37,6 +37,11 @@ CREATE TABLE IF NOT EXISTS episodes(
   run_id INTEGER NOT NULL REFERENCES runs(id), scene_id TEXT NOT NULL, file TEXT NOT NULL, file_sha256 TEXT NOT NULL,
   outcome TEXT NOT NULL, failure_kind TEXT, metrics TEXT NOT NULL, PRIMARY KEY (run_id, scene_id));
 CREATE INDEX IF NOT EXISTS episodes_sha ON episodes(file_sha256);
+-- 결과 파일의 실패 유형만 나중 규칙으로 다시 쓴 기록(결정 기록 0017). 실행은 그대로이고 계보는 옛 지문의 실행으로 잇는다.
+CREATE TABLE IF NOT EXISTS relabels(
+  file TEXT NOT NULL, old_sha256 TEXT NOT NULL, new_sha256 TEXT NOT NULL, old_kind TEXT, new_kind TEXT,
+  rule TEXT NOT NULL, at TEXT NOT NULL, command TEXT, PRIMARY KEY (file, new_sha256));
+CREATE INDEX IF NOT EXISTS relabels_new ON relabels(new_sha256);
 """
 
 
@@ -179,6 +184,46 @@ def _fill_models(conn: sqlite3.Connection, data_dir: Path) -> None:
                              (meta["model"], meta.get("train_data"), run_id))
 
 
+RELABEL_RULE = "결정 기록 0017: 자체 생성 지도 차량 충돌의 상대 = 실제로 닿은 차(외곽 간격)"
+
+
+def relabel(conn: sqlite3.Connection, data_dir: Path, *, at: str, command: str | None, apply: bool) -> list[dict]:
+    """결과 파일(runs와 archive/*/runs)의 자체 생성 지도 차량 충돌을 닿은 차 기준으로 다시 분류한다.
+
+    바뀌는 파일만 실패 유형을 고쳐 다시 쓰고(나머지 바이트는 그대로), 옛 지문 → 새 지문을 relabels에 남겨
+    계보가 원래 실행으로 이어지게 한다. apply=False면 바뀔 목록만 돌려준다. 다시 돌려도 바뀔 것이 없으면 빈 목록.
+    """
+    from avp.failure import relabel_crash
+
+    data_dir = Path(data_dir)
+    changes = []
+    paths = sorted(data_dir.glob("runs/*/*.json.gz")) + sorted(data_dir.glob("archive/*/runs/*/*.json.gz"))
+    for path in paths:
+        raw = path.read_bytes()
+        ep = read_gz_json(path)
+        new = relabel_crash(ep)
+        if new is None:
+            continue
+        rel = str(path.resolve().relative_to(data_dir.resolve()))
+        changes.append({"file": rel, "driver": ep["meta"]["driver"], "split": ep["meta"]["split"],
+                        "old_kind": ep["failure"]["kind"], "new_kind": new["kind"]})
+        if not apply:
+            continue
+        old_sha = hashlib.sha256(raw).hexdigest()
+        probe = path.with_suffix(".probe")
+        write_gz_json(ep, probe)  # 읽은 그대로 다시 쓰면 같은 바이트여야 한다 — 아니면 형식이 달라 지문을 믿을 수 없음
+        same = probe.read_bytes() == raw
+        probe.unlink()
+        if not same:
+            raise ValueError(f"{rel}: 다시 쓰면 바이트가 달라짐 — 재분류하지 않음")
+        write_gz_json({**ep, "failure": new}, path)
+        with conn:
+            conn.execute("INSERT OR REPLACE INTO relabels(file, old_sha256, new_sha256, old_kind, new_kind, rule, at, "
+                         "command) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                         (rel, old_sha, _sha256(path), ep["failure"]["kind"], new["kind"], RELABEL_RULE, at, command))
+    return changes
+
+
 def list_runs(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
         "SELECT r.*, s.description AS scene_set, s.suite AS suite, s.split AS split, d.kind AS dataset_kind, "
@@ -196,13 +241,20 @@ def lineage(conn: sqlite3.Connection, data_dir: Path) -> dict:
     """
     newest: dict[str, int] = {r[0]: int(r[1]) for r in
                               conn.execute("SELECT file_sha256, MAX(run_id) FROM episodes GROUP BY file_sha256")}
+    relabeled_sha: set[str] = set()
+    for old, new in conn.execute("SELECT old_sha256, new_sha256 FROM relabels ORDER BY rowid"):  # 재분류한 파일 → 원래 실행
+        if new not in newest and old in newest:
+            newest[new] = newest[old]
+            relabeled_sha.add(new)
     counts: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
-    unrecorded = 0
+    unrecorded = relabeled = 0
     for path in sorted(Path(data_dir).glob("runs/*/*.json.gz")):
-        run_id = newest.get(_sha256(path))
+        sha = _sha256(path)
+        run_id = newest.get(sha)
         if run_id is None:
             unrecorded += 1
             continue
+        relabeled += sha in relabeled_sha
         m = read_gz_json(path)["meta"]
         keys = [f"{m['driver']}|{m['split']}|{m['density']}"]
         if m["density"] != "real":
@@ -223,4 +275,4 @@ def lineage(conn: sqlite3.Connection, data_dir: Path) -> dict:
         d = conn.execute("SELECT * FROM datasets WHERE id = ?", (r["dataset_id"],)).fetchone()
         datasets[d["id"]] = {"kind": d["kind"], "version": d["version"], "detail": json.loads(d["detail"])}
     return {"schema": "avp.lineage/1", "groups": groups, "runs": runs, "scene_sets": scene_sets, "datasets": datasets,
-            "unrecorded": unrecorded}
+            "unrecorded": unrecorded, "relabeled": relabeled}

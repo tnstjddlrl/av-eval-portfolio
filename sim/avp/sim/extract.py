@@ -153,7 +153,9 @@ def _others(env):
     return [v for v in env.engine.traffic_manager.vehicles if v is not env.agent]
 
 
-def extract_frame(env, t: float, plan, id_map: dict[str, int], radius: float = 80.0) -> Frame:
+def extract_frame(env, t: float, plan, id_map: dict[str, int], radius: float = 80.0, *, mode: int | None = None,
+                  blockers: tuple[str, ...] | None = None) -> Frame:
+    """blockers는 운전자가 준 물체 이름 — 이 프레임의 물체 번호로 바꾼다(반경 밖이라 번호가 없는 물체는 뺀다)."""
     a = env.agent
     ex, ey = float(a.position[0]), float(a.position[1])
     ego = Ego(x=ex, y=ey, heading=float(a.heading_theta), speed=float(a.speed),
@@ -166,7 +168,9 @@ def extract_frame(env, t: float, plan, id_map: dict[str, int], radius: float = 8
         vid = id_map.setdefault(v.name, len(id_map))
         others.append(Agent(id=vid, x=x, y=y, heading=float(v.heading_theta), length=float(v.top_down_length),
                             width=float(v.top_down_width), speed=float(v.speed), kind=agent_kind(v)))
-    return Frame(t=t, ego=ego, others=tuple(others), plan=None if plan is None else tuple(plan))
+    ids = None if blockers is None else tuple(id_map[n] for n in blockers if n in id_map)
+    return Frame(t=t, ego=ego, others=tuple(others), plan=None if plan is None else tuple(plan), mode=mode,
+                 blockers=ids)
 
 
 def _route_lanes(env) -> list:
@@ -279,15 +283,20 @@ def lane_options(env, path: np.ndarray) -> list[tuple[float, int]]:
     return sorted((float(d), k) for d, k in zip(sd[:, 1], nums))
 
 
-def others_state(env, radius: float = 100.0) -> list[tuple[float, float, float, float]]:
-    """주변 차의 (x, y, 진행 방향, 속도) — 내 차 반경 radius m 안."""
+def others_named(env, radius: float = 100.0) -> list[tuple[str, tuple[float, float, float, float]]]:
+    """주변 차의 (이름, (x, y, 진행 방향, 속도)) — 내 차 반경 radius m 안. 이름은 결과 파일의 물체 번호와 잇는 데 쓴다."""
     ex, ey = float(env.agent.position[0]), float(env.agent.position[1])
     out = []
     for v in _others(env):
         x, y = float(v.position[0]), float(v.position[1])
         if math.hypot(x - ex, y - ey) <= radius:
-            out.append((x, y, float(v.heading_theta), float(v.speed)))
+            out.append((v.name, (x, y, float(v.heading_theta), float(v.speed))))
     return out
+
+
+def others_state(env, radius: float = 100.0) -> list[tuple[float, float, float, float]]:
+    """주변 차의 (x, y, 진행 방향, 속도) — 내 차 반경 radius m 안."""
+    return [s for _, s in others_named(env, radius)]
 
 
 def current_lane_no(env) -> int:

@@ -108,3 +108,17 @@ def test_live_rows_match_episode_rows():
     assert js["frames"]["others"][0] == [agent_row(a) for a in f.others]
     assert js["frames"]["plan"][0] == plan_rows(f.plan)
     assert plan_rows(None) is None
+
+
+def test_mode_and_blockers_columns_only_when_a_driver_reports_them():  # 12-09: 비상 감속 갈래·막은 물체
+    from avp.frames import MODE_BLOCKED, MODE_PLAN
+
+    ep = make_episode(n_frames=3, n_others=1)
+    plain = episode_to_json(ep)["frames"]
+    assert "mode" not in plain and "blockers" not in plain  # 알려 주지 않는 운전자의 결과 파일은 예전과 같은 바이트
+    fr = list(ep.frames)
+    fr[0] = Frame(t=fr[0].t, ego=fr[0].ego, others=fr[0].others, plan=fr[0].plan, mode=MODE_PLAN)
+    fr[1] = Frame(t=fr[1].t, ego=fr[1].ego, others=fr[1].others, plan=fr[1].plan, mode=MODE_BLOCKED, blockers=(0,))
+    d = episode_to_json(Episode(meta=ep.meta, frames=tuple(fr), outcome=ep.outcome, metrics=ep.metrics))["frames"]
+    assert d["mode"] == [MODE_PLAN, MODE_BLOCKED, None]  # 마지막 프레임(끝 상태)은 판단 없음
+    assert d["blockers"] == [None, [0], None]

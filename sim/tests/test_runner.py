@@ -180,3 +180,29 @@ def test_off_route_only_for_command_drivers(md_env, monkeypatch):  # 최종 검�
     monkeypatch.setattr(avp.runner, "ends_on_route", lambda env, x, y, h: seen.append((x, y, h)) or False)
     ep, _ = run_episode(V1LaneKeep(), md_env("dev", "mid"), "dev", "mid", 3, horizon=5)
     assert ep.outcome == "timeout" and ep.failure["kind"] != OFF_ROUTE and seen == []
+
+
+@pytest.mark.metadrive
+def test_v2_episode_records_its_decision_mode(md_env):  # 12-09: 비상 감속인지, 무엇이 막았는지 결과 파일에
+    from avp.drivers.v2_frenet import V2Frenet
+    from avp.frames import MODE_NAMES, episode_to_json
+
+    ep, _ = run_episode(V2Frenet(), md_env("dev", "mid"), "dev", "mid", 3)
+    modes = [f.mode for f in ep.frames]
+    assert modes[-1] is None and all(m in MODE_NAMES for m in modes[:-1])
+    assert all((f.blockers is not None) == (f.mode == 2) for f in ep.frames)
+    assert "mode" in episode_to_json(ep)["frames"]
+    v1, _ = run_episode(V1LaneKeep(), md_env("dev", "mid"), "dev", "mid", 3)
+    assert all(f.mode is None for f in v1.frames) and "mode" not in episode_to_json(v1)["frames"]
+
+
+@pytest.mark.metadrive
+def test_generated_map_crashes_are_judged_by_the_touching_car(md_env, monkeypatch):  # 결정 기록 0017
+    import avp.runner
+    from avp.failure import EGO_SIZE
+
+    seen = {}
+    real_classify = avp.runner.classify_failure
+    monkeypatch.setattr(avp.runner, "classify_failure", lambda *a, **kw: seen.update(kw) or real_classify(*a, **kw))
+    run_episode(V1LaneKeep(), md_env("dev", "mid"), "dev", "mid", 3, horizon=5)
+    assert seen["ego_size"] == pytest.approx(EGO_SIZE)  # 재분류(relabel_crash)가 쓰는 크기와 같은 차

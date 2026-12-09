@@ -1,7 +1,7 @@
 """실패 자동 분류: 유형(상대 위치·곡선 여부·멈춤)과 위치(MetaDrive 블록)."""
 import math
 
-from avp.failure import BLOCK_LABEL, block_type, classify_failure
+from avp.failure import BLOCK_LABEL, EGO_SIZE, block_type, classify_failure
 from avp.frames import Agent, Ego
 
 
@@ -115,7 +115,9 @@ def test_real_partner_is_the_touching_object_not_the_nearest_center():  # 최종
     behind = Agent(2, -4.5, 0.3, 0, 4.5, 1.85, 6.0)
     f = classify_failure("crash_vehicle", EGO, [beside, behind], None, 0.0, real=True, ego_size=(4.51, 1.85))
     assert f["kind"] == "뒤차 추돌(기록 재생 차량은 반응하지 않음)"
-    # 크기를 주지 않으면(자체 생성 지도) 예전처럼 중심 거리 — 자체 생성 지도 결과를 바꾸지 않는다
+    # 자체 생성 지도도 2026-12-09부터 닿은 물체(외곽 간격) 기준 — 실행기가 늘 차 크기를 준다(결정 기록 0017)
+    assert classify_failure("crash_vehicle", EGO, [beside, behind], "1S0_0_", 0.0, ego_size=EGO_SIZE)["kind"] == "후방 추돌"
+    # 크기를 주지 않으면 예전 규칙(중심 거리) — 재분류가 옛 결과와 비교할 때만 쓴다
     assert classify_failure("crash_vehicle", EGO, [beside, behind], "1S0_0_", 0.0)["kind"] == "측면 충돌"
 
 
@@ -131,3 +133,25 @@ def test_ending_off_route_is_a_guidance_failure():  # 작업 10: E2E가 안내�
     assert classify_failure("out_of_road", ego(), [], "3X1_0_", 0.3)["kind"] == "곡선에서 실선 침범·이탈"
     assert classify_failure("arrived", ego(), [], "3X1_0_", 0.0, on_route=False) is None
     assert classify_failure("out_of_road", ego(), [], None, 0.0, real=True, on_route=False)["kind"] == REAL_OFF_ROUTE
+
+
+def _crash_episode(outcome="crash_vehicle", density="mid", failure=None):
+    from avp.frames import Episode, EpisodeMeta, Frame, episode_to_json
+
+    me = Ego(x=0.0, y=0.0, heading=0.0, speed=0.0, steer=0.0, throttle=-0.37)
+    beside = Agent(1, 0.5, 3.4, 0, 4.5, 1.85, 0.0)  # 중심은 더 가깝지만 닿지 않은 옆 차로 차
+    behind = Agent(2, -4.5, 0.3, 0, 4.5, 1.85, 6.0)  # 실제로 들이받은 뒤차
+    fr = (Frame(t=0.0, ego=me, others=(beside, behind), plan=None), Frame(t=0.1, ego=me, others=(beside, behind), plan=None))
+    meta = EpisodeMeta(scene_id=f"test-{density}-10000", split="test", density=density, seed=10000, driver="v2",
+                       driver_version="1.1.0", dt=0.1, metadrive_version="0.4.3", code_commit="abc1234")
+    return episode_to_json(Episode(meta=meta, frames=fr, outcome=outcome, metrics={"route_completion": 0.5},
+                                   failure=failure or {"kind": "측면 충돌", "block": "S"}))
+
+
+def test_relabel_names_the_touching_car_and_keeps_the_block():  # 저장된 결과를 다시 분류 (결정 기록 0017)
+    from avp.failure import relabel_crash
+
+    assert relabel_crash(_crash_episode()) == {"kind": "후방 추돌", "block": "S"}
+    assert relabel_crash(_crash_episode(failure={"kind": "후방 추돌", "block": "S"})) is None  # 이미 맞으면 바꿀 것 없음
+    assert relabel_crash(_crash_episode(outcome="timeout", failure={"kind": "멈춤", "block": "S"})) is None
+    assert relabel_crash(_crash_episode(density="real")) is None  # 실제 장면은 처음부터 닿은 물체 기준

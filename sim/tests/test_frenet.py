@@ -140,3 +140,26 @@ def test_select_has_nothing_when_already_inside_the_time_gap():  # 이미 간격
     pred = np.stack([12.0 + 10.0 * cands[0].t, np.zeros_like(cands[0].t)], -1)[None]
     assert select(cands, pred, d_current=0.0, v_desired=10.0) is not None
     assert select(cands, pred, d_current=0.0, v_desired=10.0, headway=1.0) is None
+
+
+def test_blockers_names_the_objects_that_rule_out_candidates():  # 비상 감속 때 '무엇이 막았나'를 기록 (12-09 사전 점검)
+    from avp.frenet import blockers
+
+    cands = generate(0, 10, 0, 0, 0, 0, d_targets=[0.0], v_targets=[0.0, 10.0], horizons=[3.0])
+    t = cands[0].t
+    inside_gap = np.stack([12.0 + 10.0 * t, np.zeros_like(t)], -1)  # 같은 줄 앞차, 1초 간격 안 → 모든 후보를 막음
+    far_behind = np.stack([-40.0 + 10.0 * t, np.zeros_like(t)], -1)  # 한참 뒤 → 아무것도 막지 않음
+    next_lane = np.stack([0.0 + 10.0 * t, 3.5 + 0.0 * t], -1)  # 옆 차로 → 유지 후보를 막지 않음
+    pred = np.stack([far_behind, inside_gap, next_lane])
+    assert select(cands, pred, d_current=0.0, v_desired=10.0, headway=1.0) is None
+    assert blockers(cands, pred, d_current=0.0, headway=1.0) == [1]
+    assert blockers(cands, pred[[0, 2]], d_current=0.0, headway=1.0) == []
+
+
+def test_blockers_skip_candidates_outside_the_accel_limits():  # select가 검사 전에 버리는 후보는 '막힘'의 근거가 아님
+    from avp.frenet import blockers
+
+    cands = generate(0, 10, 0, 0, 0, 0, d_targets=[0.0], v_targets=[0.0], horizons=[1.0])  # 1초에 10 m/s → 0: 한계 밖
+    t = cands[0].t
+    pred = np.stack([12.0 + 0.0 * t, np.zeros_like(t)], -1)[None]
+    assert blockers(cands, pred, d_current=0.0) == []

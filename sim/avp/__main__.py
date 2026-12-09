@@ -1,4 +1,4 @@
-"""명령줄: python -m avp {run, summary, publish, clips, release-check, fixture, mapcheck, nrt, real-scenes, ledger,
+"""명령줄: python -m avp {run, summary, publish, clips, release-check, fixture, mapcheck, nrt, real-scenes, ledger, relabel,
 analyze, analysis, live, e2e}"""
 from __future__ import annotations
 
@@ -73,6 +73,11 @@ def main(argv: list[str] | None = None) -> int:
     lg = sub.add_parser("ledger", help="실행·데이터 원장: import(결과 파일로 재구성) / runs(실행 기록 표)")
     lg.add_argument("action", choices=["import", "runs"])
     lg.add_argument("--data", default="../data")
+
+    rl = sub.add_parser("relabel", help="결과 파일 재분류(결정 기록 0017): 자체 생성 지도 차량 충돌의 상대를 실제로 닿은 차로 "
+                                        "— 기본은 미리 보기, --apply면 파일을 고치고 원장에 기록")
+    rl.add_argument("--data", default="../data")
+    rl.add_argument("--apply", action="store_true")
 
     rs = sub.add_parser("real-scenes", help="실제 장면(nuScenes 변환 DB) 목록 만들기: 정지 장면 제외 → <real-dir>/<분할>/scenes.json")
     rs.add_argument("--split", required=True, choices=["dev", "test"])
@@ -274,6 +279,24 @@ def main(argv: list[str] | None = None) -> int:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps(r, ensure_ascii=False, indent=1, sort_keys=True) + "\n", "utf-8")
         print(f"{args.split}: 지도 {r['seeds_checked']}개 중 {len(r['blocked'])}개가 실선으로 막힘 → {dest}")
+    elif args.cmd == "relabel":
+        from collections import Counter
+        from datetime import datetime, timezone
+
+        from avp.ledger import SPLIT_LABEL, connect, relabel
+
+        conn = connect(Path(args.data) / "ledger.sqlite")
+        try:
+            at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            changes = relabel(conn, Path(args.data), at=at, command="python -m avp relabel --apply", apply=args.apply)
+        finally:
+            conn.close()
+        counts = Counter((c["driver"], c["split"], c["old_kind"], c["new_kind"], c["file"].startswith("archive/"))
+                         for c in changes)
+        for (drv, split, old, new, arch), n in sorted(counts.items()):
+            print(f"{drv} {SPLIT_LABEL.get(split, split)}{' (보관)' if arch else ''}: {old} → {new} {n}")
+        print(f"다시 쓴 결과 파일 {len(changes)}개 — 원장 relabels에 기록" if args.apply
+              else f"미리 보기: 바뀔 결과 파일 {len(changes)}개 (적용하려면 --apply)")
     elif args.cmd == "ledger":
         from avp.ledger import connect, import_existing, list_runs
 

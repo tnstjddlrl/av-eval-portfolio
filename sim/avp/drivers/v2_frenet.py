@@ -7,8 +7,9 @@ import numpy as np
 
 from avp.control import (PEDAL_A, accel_to_throttle, curve_speed_limit, project_to_path, pure_pursuit, rear_axle,
                          steer_to_action)
-from avp.frenet import Weights, generate, predict_xy, select, to_xy, touches_lines
-from avp.sim.extract import (STEER_SIGN, current_lane_no, lane_options, max_steer_rad, others_state,
+from avp.frames import MODE_BLOCKED, MODE_LINE, MODE_NOPATH, MODE_PLAN
+from avp.frenet import Weights, blockers, generate, predict_xy, select, to_xy, touches_lines
+from avp.sim.extract import (STEER_SIGN, current_lane_no, lane_options, max_steer_rad, others_named,
                              planning_solid_points, reference_path)
 
 
@@ -92,6 +93,8 @@ class V2Frenet:
         self.last_choice = None  # 마지막으로 고른 후보 (t, 세계 좌표 xy) — E2E 학습 라벨(규칙 판 1)용, 비상 감속이면 None
         self.last_label = None  # 실제로 따라간 경로를 같은 시각표로 (t, xy) — E2E 학습 라벨(규칙 판 2)용, 비상 감속이면 None
         self.a0 = 0.0  # 다음 계획이 시작할 가속도(carried_accel)
+        self.last_mode = MODE_PLAN  # 마지막 판단 갈래(avp.frames.MODE_*) — 실행기가 프레임마다 기록
+        self.last_blockers: tuple[str, ...] = ()  # 모든 후보가 막혔을 때 막은 물체 이름(막은 후보가 많은 순)
 
     def _steer(self, env, path_xy: np.ndarray) -> float:
         a, p = env.agent, self.p
@@ -104,9 +107,11 @@ class V2Frenet:
         a, p = env.agent, self.p
         self.last_choice = None
         self.last_label = None
+        self.last_mode, self.last_blockers = MODE_PLAN, ()
         a0, self.a0 = self.a0, 0.0  # 비상 감속으로 끝나면 0 그대로
         path = reference_path(env, ahead_m=80.0)
         if len(path) < 2:
+            self.last_mode = MODE_NOPATH
             return [0.0, accel_to_throttle(-p.emergency_decel)], None
         v = float(a.speed)
         ego_sd = project_to_path(path, np.asarray([a.position], dtype=float))[0]
@@ -127,7 +132,8 @@ class V2Frenet:
             k = min(1, len(path) - 1)
             psi = float(np.arctan2(path[k, 1] - path[0, 1], path[k, 0] - path[0, 0]))
             dd0 = v * float(np.sin(a.heading_theta - psi))
-        others = others_state(env)
+        named = others_named(env)
+        others = [s for _, s in named]
         v_targets = [v_desired * k for k in p.v_steps]
         if p.follow_lead:  # 느린 앞차 속도 후보 — 25 km/h 아래 후보가 없어 앞차가 빨라질 때까지 서 있던 것
             lv = lead_speed(path, (float(a.position[0]), float(a.position[1])), float(a.heading_theta), others)
@@ -136,11 +142,16 @@ class V2Frenet:
         cands = generate(0.0, v, a0, d0, dd0, 0.0, offsets, v_targets, p.horizons)
         cands = [c for c in cands if not touches_lines(to_xy(path, c.s, c.d), self.solid_pts, self.clearance)]
         if not cands:  # 모든 후보가 실선을 밟음 → 비상 감속
+            self.last_mode = MODE_LINE
             return [self._steer(env, path), accel_to_throttle(-p.emergency_decel)], tuple(map(tuple, path[:20]))
         pred = predict_xy(others, cands[0].t, path)  # 실제 진행 방향대로 예측
         best = select(cands, pred, d_current=d_current, v_desired=v_desired, w=self.weights,
                       change_length=p.change_length, headway=p.headway, standstill=p.standstill)
         if best is None:  # 모든 후보가 막힘 → 현재 차선을 따라 비상 감속 (Review Focus 2)
+            self.last_mode = MODE_BLOCKED
+            self.last_blockers = tuple(named[i][0] for i in blockers(
+                cands, pred, d_current=d_current, change_length=p.change_length, headway=p.headway,
+                standstill=p.standstill))
             return [self._steer(env, path), accel_to_throttle(-p.emergency_decel)], tuple(map(tuple, path[:20]))
         xy = to_xy(path, best.s, best.d)
         self.last_choice = (best.t, xy)

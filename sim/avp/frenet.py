@@ -103,6 +103,34 @@ class Weights:
     lat_offset: float = 1.0  # Σ(d − d_target)²·dt — 목표 차선 중심으로 빨리 돌아오게
 
 
+def _feasible(c: Candidate, a_limits: tuple[float, float]) -> bool:
+    """가속도 한계 안이고 뒤로 가지 않는 후보 — select가 충돌 검사 전에 거르는 조건."""
+    return not (c.a.min() < a_limits[0] - 1e-9 or c.a.max() > a_limits[1] + 1e-9 or c.v.min() < -0.1)
+
+
+def _check_length(c: Candidate, d_current: float, change_length: float) -> float:
+    """충돌 검사 앞뒤 길이: 차선을 바꾸는 후보는 change_length, 유지 후보는 5.5m."""
+    return change_length if abs(c.d_target - d_current) > 0.5 else 5.5
+
+
+def blockers(cands: list[Candidate], pred: np.ndarray, d_current: float, a_limits: tuple[float, float] = (-6.0, 3.0),
+             change_length: float = 5.5, headway: float = 0.0, standstill: float = 0.0) -> list[int]:
+    """select와 같은 규칙으로, 한계 안 후보를 하나라도 막는 물체(pred의 행 번호) — 막은 후보가 많은 순.
+
+    select가 None일 때(모든 후보가 막혀 비상 감속) 무엇이 막았는지 기록하려고 쓴다. 결과 파일에 남겨
+    실패 분석이 '왜 섰나'를 추측하지 않게 한다(2026-12-09 사전 점검: 막은 물체를 다시 계산해야 했음).
+    """
+    count: dict[int, int] = {}
+    for c in cands:
+        if not _feasible(c, a_limits):
+            continue
+        length = _check_length(c, d_current, change_length)
+        for i in range(len(pred)):
+            if collides(c, pred[i:i + 1], length=length, headway=headway, standstill=standstill):
+                count[i] = count.get(i, 0) + 1
+    return sorted(count, key=lambda i: (-count[i], i))
+
+
 def select(cands: list[Candidate], pred: np.ndarray, d_current: float, v_desired: float,
            a_limits: tuple[float, float] = (-6.0, 3.0), w: Weights = Weights(),
            change_length: float = 5.5, headway: float = 0.0, standstill: float = 0.0) -> Candidate | None:
@@ -113,10 +141,10 @@ def select(cands: list[Candidate], pred: np.ndarray, d_current: float, v_desired
     """
     best: Candidate | None = None
     for c in cands:
-        if c.a.min() < a_limits[0] - 1e-9 or c.a.max() > a_limits[1] + 1e-9 or c.v.min() < -0.1:
+        if not _feasible(c, a_limits):
             continue
-        changing = abs(c.d_target - d_current) > 0.5
-        if collides(c, pred, length=change_length if changing else 5.5, headway=headway, standstill=standstill):
+        if collides(c, pred, length=_check_length(c, d_current, change_length), headway=headway,
+                    standstill=standstill):
             continue
         dt = float(c.t[1] - c.t[0]) if len(c.t) > 1 else 0.1
         c.cost = (w.lat_jerk * c.jerk_lat + w.lon_jerk * c.jerk_lon + w.speed * (v_desired - c.v_target) ** 2

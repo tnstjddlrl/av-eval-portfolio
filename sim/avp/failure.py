@@ -74,8 +74,12 @@ def box_gap(ego: Ego, ego_size: tuple[float, float], a: Agent) -> float:
                min(_point_segment(v, p[i], p[(i + 1) % 4]) for v in q for i in range(4)))
 
 
+EGO_SIZE = (4.515, 1.852)  # MetaDrive 0.4.3 DefaultVehicle 길이·폭 m — 실행기가 넘기는 내 차 크기와 같다(시험으로 확인)
+
+
 def _nearest(ego: Ego, agents: Sequence[Agent], ego_size: tuple[float, float] | None = None) -> Agent | None:
-    """충돌 상대: ego_size가 있으면 외곽 간격, 없으면(자체 생성 지도, 1단계부터의 규칙) 중심 거리가 가장 작은 물체."""
+    """충돌 상대: ego_size가 있으면 외곽 간격(실제로 닿은 물체), 없으면 중심 거리가 가장 작은 물체(2026-12-08까지의
+    자체 생성 지도 규칙 — 지금은 실행기가 늘 크기를 준다, 결정 기록 0017)."""
     if not agents:
         return None
     if ego_size is not None:
@@ -92,8 +96,9 @@ def classify_failure(outcome: Outcome, ego: Ego, others: Sequence[Agent], end_no
     그 조각 안이나 바로 앞 조각에서의 실선 침범·이탈은 운전자 실패가 아니라 지도 결함으로 따로 센다.
     real=True(실제 장면)면 위치(block)는 None이고 실제 장면 전용 유형을 쓴다(결정 기록 0008).
     충돌 상대는 결과 종류에 맞는 물체 중 가장 가까운 것(차량 충돌 → 차량, 물체 충돌 → 차량이 아닌 것).
-    ego_size(내 차 길이, 폭)를 주면 "가장 가까운"을 외곽 간격으로 잰다 — 실제 장면처럼 옆 차로의 차 중심이 더 가까워도
-    실제로 닿은 것은 뒤차인 경우를 구분하려고(최종 검토 Important 1). 자체 생성 지도는 주지 않는다(분류 규칙 그대로).
+    ego_size(내 차 길이, 폭)를 주면 "가장 가까운"을 외곽 간격으로 잰다 — 옆 차로의 차 중심이 더 가까워도
+    실제로 닿은 것은 뒤차인 경우를 구분하려고(최종 검토 Important 1). 실행기는 실제 장면과 자체 생성 지도 모두에
+    준다(자체 생성 지도는 2026-12-09부터, 결정 기록 0017 — 그 전 결과는 relabel_crash로 다시 분류).
     on_route=False(자체 생성 지도, 끝 위치가 경로 밖 차선 — avp.sim.mapcheck.ends_on_route)면 충돌이 아닌 실패는
     '경로 안내와 다른 길'이다. 충돌은 충돌 유형 그대로(무엇과 부딪혔는지가 실패의 내용). 실제 장면은 기록 경로 규칙
     (REAL_OFF_ROUTE)을 쓰므로 보지 않는다. 실행기는 안내 신호를 받는 운전자(e2e)만 on_route를 판정한다.
@@ -139,3 +144,22 @@ def classify_failure(outcome: Outcome, ego: Ego, others: Sequence[Agent], end_no
         else:
             kind = "멈춤" if ego.speed < 0.5 else "시간 초과(진행 느림)"
     return {"kind": kind, "block": block}
+
+
+def relabel_crash(ep: dict, ego_size: tuple[float, float] = EGO_SIZE) -> dict | None:
+    """저장된 자체 생성 지도 차량 충돌 결과를 닿은 차 기준으로 다시 분류한 실패 dict — 바뀌지 않으면 None.
+
+    충돌 유형은 마지막 프레임(내 차·주변 물체)만으로 정해지고 위치 기호(block)는 그대로라, 다시 돌리지 않고
+    결과 파일만으로 다시 분류할 수 있다(결정 기록 0017). 실제 장면은 처음부터 이 기준이라 대상이 아니다.
+    """
+    from avp.frames import agent_from_row, ego_from_row
+
+    fail = ep.get("failure")
+    if ep["outcome"] != "crash_vehicle" or not fail or ep["meta"]["density"] == "real":
+        return None
+    fr = ep["frames"]
+    others = [agent_from_row(r) for r in fr["others"][-1]]
+    new = classify_failure("crash_vehicle", ego_from_row(fr["ego"][-1]), others, None, 0.0, ego_size=ego_size)
+    if new["kind"] == fail["kind"]:
+        return None
+    return {**fail, "kind": new["kind"]}

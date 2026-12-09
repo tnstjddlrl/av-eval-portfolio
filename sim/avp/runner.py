@@ -15,7 +15,8 @@ from avp.drivers import DRIVERS
 from avp.drivers.base import Driver
 from avp.failure import classify_failure
 from avp.sim.mapcheck import blocked_route, ends_on_route
-from avp.frames import Episode, EpisodeMeta, MapGeometry, episode_to_json, map_to_json, read_gz_json, write_gz_json
+from avp.frames import (MODE_BLOCKED, Episode, EpisodeMeta, MapGeometry, episode_to_json, map_to_json, read_gz_json,
+                        write_gz_json)
 from avp.metrics import episode_metrics
 from avp.sim.env import DT, HORIZON, SPLIT_SEEDS, make_env, scene_id
 from avp.sim.extract import extract_frame, extract_map, is_real, outcome_from_info, route_completion
@@ -55,7 +56,9 @@ def run_episode(driver: Driver, env, split: str, density: str, seed: int, *, res
         t0 = time.perf_counter()
         action, plan = driver.act(env)
         act_ms.append((time.perf_counter() - t0) * 1000.0)
-        frames.append(extract_frame(env, round(k * DT, 6), plan, id_map))
+        mode = getattr(driver, "last_mode", None)  # 판단 갈래를 알려 주는 운전자(v2)만
+        frames.append(extract_frame(env, round(k * DT, 6), plan, id_map, mode=mode,
+                                    blockers=tuple(driver.last_blockers) if mode == MODE_BLOCKED else None))
         _, _, terminated, truncated, info = env.step(action)
         if terminated or truncated:
             frames.append(extract_frame(env, round((k + 1) * DT, 6), None, id_map))
@@ -77,7 +80,7 @@ def run_episode(driver: Driver, env, split: str, density: str, seed: int, *, res
     failure = classify_failure(outcome, last.ego, last.others, end_node, yaw_rate,
                                end_segment=(lane_index[0], lane_index[1]) if lane_index else None, blocked=blocked,
                                real=real,
-                               ego_size=(float(env.agent.top_down_length), float(env.agent.top_down_width)) if real else None,
+                               ego_size=(float(env.agent.top_down_length), float(env.agent.top_down_width)),  # 결정 기록 0017
                                on_route=on_route)
     metrics = episode_metrics(frames, route_completion(env), act_ms if driver.measures_act_time else None, DT)
     meta = EpisodeMeta(

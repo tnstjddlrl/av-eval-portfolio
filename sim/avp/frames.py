@@ -20,6 +20,12 @@ AgentKind = Literal["vehicle", "pedestrian", "cyclist", "object"]
 # 에피소드 JSON의 주변 물체 행: 차량은 7개 값(1단계 형식 그대로), 그 밖은 8번째에 종류 코드
 KIND_CODE: dict[str, int] = {"vehicle": 0, "pedestrian": 1, "cyclist": 2, "object": 3}
 _OPTIONAL_META = ("location", "source_scene", "model", "train_data")  # 있을 때만 쓰는 meta 항목 (None이면 JSON에 쓰지 않음)
+# 운전자 판단 갈래(프레임마다, 그 프레임에서 내린 판단). 알려 주는 운전자(v2)만 기록하고, 없으면 JSON에 'mode' 열이 없다.
+# 비상 감속(1~3)일 때 'plan' 자리에는 고른 후보가 아니라 현재 차선 기준 경로 앞 20점(1m 간격)이 남는다.
+MODE_PLAN, MODE_LINE, MODE_BLOCKED, MODE_NOPATH = 0, 1, 2, 3
+MODE_NAMES: dict[int, str] = {MODE_PLAN: "계획(후보를 고름)", MODE_LINE: "비상 감속: 모든 후보가 실선을 밟음",
+                              MODE_BLOCKED: "비상 감속: 모든 후보가 다른 물체에 막힘",
+                              MODE_NOPATH: "비상 감속: 기준 경로 없음"}
 
 
 @dataclass(frozen=True)
@@ -50,6 +56,8 @@ class Frame:
     ego: Ego
     others: tuple[Agent, ...]
     plan: tuple[tuple[float, float], ...] | None
+    mode: int | None = None  # 이 프레임에서 내린 판단 갈래(MODE_*), 알려 주지 않는 운전자는 None
+    blockers: tuple[int, ...] | None = None  # MODE_BLOCKED일 때 막은 물체 번호(others의 id), 아니면 None
 
 
 @dataclass(frozen=True)
@@ -118,6 +126,20 @@ def agent_row(a: Agent) -> list[float]:
             + ([] if a.kind == "vehicle" else [KIND_CODE[a.kind]]))
 
 
+KIND_NAME: dict[int, str] = {v: k for k, v in KIND_CODE.items()}
+
+
+def ego_from_row(row: list) -> Ego:
+    """ego_row의 역 (결과 파일 → 자료형)."""
+    return Ego(x=row[0], y=row[1], heading=row[2], speed=row[3], steer=row[4], throttle=row[5])
+
+
+def agent_from_row(row: list) -> Agent:
+    """agent_row의 역 (8번째 값이 없으면 차량)."""
+    kind = KIND_NAME[row[7]] if len(row) > 7 else "vehicle"
+    return Agent(id=row[0], x=row[1], y=row[2], heading=row[3], length=row[4], width=row[5], speed=row[6], kind=kind)
+
+
 def plan_rows(plan: tuple[tuple[float, float], ...] | None) -> list[list[float]] | None:
     """계획 경로(최대 20점) 또는 None."""
     return None if plan is None else _cap_plan(plan)
@@ -136,6 +158,10 @@ def episode_to_json(ep: Episode) -> dict:
             "ego": [ego_row(f.ego) for f in fr],
             "others": [[agent_row(a) for a in f.others] for f in fr],
             "plan": [plan_rows(f.plan) for f in fr],
+            # 판단 갈래를 알려 주는 운전자만(없으면 열을 쓰지 않아 다른 운전자 결과 파일은 예전과 같은 바이트)
+            **({"mode": [f.mode for f in fr],
+                "blockers": [None if f.blockers is None else list(f.blockers) for f in fr]}
+               if any(f.mode is not None for f in fr) else {}),
         },
     }
 

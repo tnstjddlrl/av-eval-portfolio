@@ -169,3 +169,58 @@ def test_clipped_time_is_flagged(tmp_path):  # 사소 항목: 시각을 장면 �
     assert sur["clipped"] is True and sur["t"] == 9.9
     plan = box.call("plan_at", {"driver": "v2", "scene_id": "dev-mid-00001", "t": 1.0, "purpose": "x"}, "c4")
     assert plan["clipped"] is False
+
+
+def _braking_scene(data: Path, sid: str = "dev-mid-00007") -> None:
+    """0.0·0.1초는 계획, 0.2초부터 앞의 물체 5번에 막혀 비상 감속, 마지막 프레임(끝 상태)은 판단 없음."""
+    from avp.frames import MODE_BLOCKED, MODE_PLAN
+
+    frames = []
+    for i in range(5):
+        me = Ego(x=float(i), y=0.0, heading=0.0, speed=1.0, steer=0.0, throttle=-0.37 if i >= 3 else 0.1)
+        block = Agent(5, 8.0, 0.5, 0.0, 4.5, 1.85, 0.0)
+        mode = None if i == 4 else (MODE_PLAN if i < 2 else MODE_BLOCKED)
+        frames.append(Frame(t=round(i * 0.1, 1), ego=me, others=(block,), plan=tuple((i + j, 0.0) for j in range(20)),
+                            mode=mode, blockers=(5,) if mode == MODE_BLOCKED else None))
+    _custom(data, frames, sid=sid)
+
+
+def test_tools_tell_why_the_driver_braked(tmp_path):  # 12-09 사전 점검: 비상 감속의 '계획'을 고른 계획으로 오독
+    data = tmp_path / "data"
+    _braking_scene(data)
+    box = ToolBox(data)
+    rows = box.call("timeseries", {"driver": "v2", "scene_id": "dev-mid-00007", "t_from": 0, "t_to": 0.4, "step": 0.1,
+                                   "purpose": "x"}, "c1")["rows"]
+    assert [r["decision"] for r in rows] == ["계획", "계획", "비상 감속: 막힘", "비상 감속: 막힘", None]
+    assert rows[2]["blocked_by"] == [5] and "blocked_by" not in rows[0]
+    plan = box.call("plan_at", {"driver": "v2", "scene_id": "dev-mid-00007", "t": 0.3, "purpose": "x"}, "c2")
+    assert plan["decision"] == "비상 감속: 모든 후보가 다른 물체에 막힘"
+    assert "기준 경로" in plan["plan_kind"] and "고른 후보가 아님" in plan["plan_kind"]
+    assert plan["blocked_by"][0]["id"] == 5 and plan["blocked_by"][0]["ahead_m"] == pytest.approx(5.0)
+    ok = box.call("plan_at", {"driver": "v2", "scene_id": "dev-mid-00007", "t": 0.1, "purpose": "x"}, "c3")
+    assert ok["plan_kind"] == "고른 후보 궤적" and "blocked_by" not in ok
+    s = box.call("scene_summary", {"driver": "v2", "scene_id": "dev-mid-00007", "purpose": "x"}, "c4")
+    assert s["decisions"] == {"계획": 2, "비상 감속: 막힘": 2} and s["first_emergency_t"] == 0.2
+
+
+def test_tools_without_decision_records_stay_as_before(tmp_path):  # 판단을 기록하지 않는 운전자·옛 결과 파일
+    data = tmp_path / "data"
+    _write_ep(data, _failed("dev-mid-00001", "dev", 1, "앞차 추돌", driver="v1"))
+    box = ToolBox(data)
+    row = box.call("timeseries", {"driver": "v1", "scene_id": "dev-mid-00001", "t_from": 0, "t_to": 0.2, "step": 0.1,
+                                  "purpose": "x"}, "c1")["rows"][0]
+    assert "decision" not in row
+    plan = box.call("plan_at", {"driver": "v1", "scene_id": "dev-mid-00001", "t": 0.1, "purpose": "x"}, "c2")
+    assert "decision" not in plan and "plan_kind" not in plan
+    assert "decisions" not in box.call("scene_summary", {"driver": "v1", "scene_id": "dev-mid-00001", "purpose": "x"}, "c3")
+
+
+def test_compare_drivers_shows_earlier_versions_of_the_same_driver(tmp_path):  # 'v1 = 이전 판' 착각·근거 없는 '회귀'
+    data = tmp_path / "data"
+    _write_ep(data, _failed("dev-mid-00001", "dev", 1, "앞차 추돌"))
+    old = _episode("dev-mid-00001", "dev", "mid", 1, "v2", 30, 2, "arrived")
+    write_gz_json(episode_to_json(replace(old, meta=replace(old.meta, driver_version="1.0.0"))),
+                  data / "archive" / "v2-1.0.0" / "runs" / "v2" / "dev-mid-00001.json.gz")
+    out = ToolBox(data).call("compare_drivers", {"scene_id": "dev-mid-00001", "purpose": "x"}, "c1")
+    assert out["earlier_versions"]["v2 1.0.0"]["outcome"] == "arrived"
+    assert set(out["results"]) == {"v2"}

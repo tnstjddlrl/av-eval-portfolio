@@ -251,3 +251,24 @@ def test_v2_versions():
     assert V2Frenet(V2Params(lane_change=3.0)).version == "1.1.0+lane_change=3.0"
     p = V2Params()
     assert (p.carry_max, p.headway, p.standstill, p.follow_lead) == (1.5, 1.0, 1.0, True)  # 결정 기록 0016
+
+
+def test_v2_reports_why_it_brakes(md_env):  # 비상 감속의 갈래와 막은 물체를 남긴다 (12-09 사전 점검)
+    from avp.frames import MODE_BLOCKED, MODE_LINE, MODE_PLAN
+
+    env = md_env("dev", "low", {"traffic_density": 0.0, "map": "SSSS"})
+    env.reset(seed=0)
+    d = V2Frenet()
+    d.reset(env)
+    d.act(env)
+    assert d.last_mode == MODE_PLAN and d.last_blockers == ()
+    named = [("car-a", (0.0, 0.0, 0.0, 0.0)), ("car-b", (1.0, 0.0, 0.0, 0.0))]
+    with patch("avp.drivers.v2_frenet.others_named", return_value=named), \
+            patch("avp.drivers.v2_frenet.select", return_value=None), \
+            patch("avp.drivers.v2_frenet.blockers", return_value=[1]):
+        _, plan = d.act(env)
+    assert d.last_mode == MODE_BLOCKED and d.last_blockers == ("car-b",)
+    assert plan is not None  # 비상 감속 때 '계획' 자리에는 기준 경로 앞 20점 — mode로 구분한다
+    with patch("avp.drivers.v2_frenet.touches_lines", return_value=True):
+        d.act(env)
+    assert d.last_mode == MODE_LINE and d.last_blockers == ()

@@ -15,17 +15,17 @@ from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
-from avp.failure import box_gap
-from avp.frames import Agent, Ego, read_gz_json
+from avp.failure import EGO_SIZE, box_gap
+from avp.frames import MODE_BLOCKED, MODE_NAMES, MODE_PLAN, Agent, Ego, agent_from_row, ego_from_row, read_gz_json
 
-EGO_SIZE = (4.515, 1.852)  # MetaDrive 0.4.3 DefaultVehicle 길이·폭 m (실제 장면 충돌 상대 판정과 같은 크기)
 MAX_ROWS = 60
 MAX_OBJECTS = 8
 MAX_SCENES = 30
 CORRIDOR_M = 2.0  # 앞·뒤 물체 판정: 내 차 기준 좌우 2m 안(차로 반쪽 1.75m + 여유)
 DRIVERS = ["v1", "v2", "reference", "human"]
-KIND_NAME = {0: "vehicle", 1: "pedestrian", 2: "cyclist", 3: "object"}
 NO_PLAN_DRIVERS = ("reference", "human")  # 계획 경로를 기록하지 않는 운전자
+# 판단 갈래 짧은 이름(시계열 행) — 결과 파일에 mode 열이 있는 운전자(v2)만
+DECISION_SHORT = {0: "계획", 1: "비상 감속: 실선", 2: "비상 감속: 막힘", 3: "비상 감속: 경로 없음"}
 
 
 class ToolError(Exception):
@@ -55,7 +55,10 @@ SPECS = [
           {"driver": _DRIVER, "scene_id": _SCENE}),
     _spec("timeseries",
           "한 장면의 t_from~t_to 구간을 step 간격으로 준다(최대 60행, 넘으면 간격을 넓힘). 행: 속도 m/s, 가속 m/s²(속도 차분), "
-          "조향(-1~1), throttle(-1~1, 음수 = 제동), 계획 경로 유무, 같은 차로(좌우 2m 안) 앞·뒤 물체의 외곽 간격 gap_m과 "
+          "조향(-1~1), throttle(-1~1, 음수 = 제동 — 그 시각 차에 걸려 있던 값, 곧 0.1초 전 판단의 결과), 계획 경로 유무, "
+          "decision(그 시각에 내린 판단 갈래: 계획 / 비상 감속의 이유 — 기록하는 운전자만)과 blocked_by(모든 후보를 막은 "
+          "물체 번호, 막은 후보가 많은 순), front·rear = 내 차 진행 방향 기준 좌우 2m 띠 안의 가장 가까운 앞·뒤 물체 "
+          "(같은 차로가 아닐 수 있음: 곡선·교차로에서는 옆 차로 차가 잡히거나 같은 차로 앞차가 빠짐)의 외곽 간격 gap_m과 "
           "상대 속도 rel_speed(m/s, 진행 방향 성분: 상대 속도 − 내 속도 — 앞 물체는 음수, 뒤 물체는 양수면 가까워지는 중).",
           {"driver": _DRIVER, "scene_id": _SCENE, "t_from": _T, "t_to": _T,
            "step": {"type": "number", "description": "간격(초), 최소 0.1"}}),
@@ -65,10 +68,14 @@ SPECS = [
           {"driver": _DRIVER, "scene_id": _SCENE, "t": _T}),
     _spec("plan_at",
           "한 시각에 운전자가 세운 계획 경로(최대 20점, 내 차 기준 [앞 m, 왼쪽 m])와 길이, 끝점의 좌우 위치를 준다. "
-          "has_plan=false면 그 시각에 계획이 없음(계획 실패 또는 계획을 기록하지 않는 운전자).",
+          "has_plan=false면 그 시각에 계획이 없음(계획을 기록하지 않는 운전자, 또는 장면의 마지막 프레임). "
+          "decision이 비상 감속이면 points는 고른 후보가 아니라 현재 차선 기준 경로 앞 20점(1m 간격)이고(plan_kind), "
+          "blocked_by에 모든 후보를 막은 물체가 내 차 기준 좌표로 있다.",
           {"driver": _DRIVER, "scene_id": _SCENE, "t": _T}),
     _spec("compare_drivers",
-          "같은 장면을 돌린 모든 운전자의 결과(결과·실패 유형·경로 완주율·시간)를 나란히 준다.",
+          "같은 장면을 돌린 모든 운전자의 결과(결과·실패 유형·경로 완주율·시간)를 나란히 준다. 같은 운전자의 이전 판 "
+          "결과(보관본)가 있으면 earlier_versions에 준다 — 서로 다른 운전자(v1과 v2 등)는 이전 판이 아니다. "
+          "이전 판은 결과 요약만 있고 프레임은 볼 수 없다.",
           {"scene_id": _SCENE}),
 ]
 
@@ -94,13 +101,7 @@ def scan_runs(data_dir: Path, driver: str) -> list[dict]:
     return [_light(p) for p in sorted((Path(data_dir) / "runs" / driver).glob("*.json.gz"))]
 
 
-def _ego(row: list) -> Ego:
-    return Ego(x=row[0], y=row[1], heading=row[2], speed=row[3], steer=row[4], throttle=row[5])
-
-
-def _agent(row: list) -> Agent:
-    kind = KIND_NAME[row[7]] if len(row) > 7 else "vehicle"
-    return Agent(id=row[0], x=row[1], y=row[2], heading=row[3], length=row[4], width=row[5], speed=row[6], kind=kind)
+_ego, _agent = ego_from_row, agent_from_row
 
 
 def _wrap(a: float) -> float:
@@ -205,6 +206,11 @@ class ToolBox:
                "min_gap": None if best[2] is None else {"t": f["t"][best[1]], "gap_m": _r(best[0]), "kind": best[2]}}
         if m.get("location"):
             out["location"] = m["location"]
+        if "mode" in f:  # 판단 갈래를 기록하는 운전자: 갈래별 프레임 수와 첫 비상 감속 시각
+            modes = [x for x in f["mode"] if x is not None]
+            out["decisions"] = dict(Counter(DECISION_SHORT[x] for x in modes).most_common())
+            first = next((i for i, x in enumerate(f["mode"]) if x not in (None, MODE_PLAN)), None)
+            out["first_emergency_t"] = None if first is None else f["t"][first]
         return out
 
     def _rows_idx(self, ep: dict, t_from: float, t_to: float, step: float) -> tuple[list[int], bool, float, bool]:
@@ -239,10 +245,16 @@ class ToolBox:
         for i in idx:
             e = f["ego"][i]
             ego = _ego(e)
-            rows.append({"t": f["t"][i], "speed": e[3], "accel": acc[i], "steer": e[4], "throttle": e[5],
-                         "has_plan": f["plan"][i] is not None,
-                         "front": self._corridor(ego, f["others"][i], True),
-                         "rear": self._corridor(ego, f["others"][i], False)})
+            row = {"t": f["t"][i], "speed": e[3], "accel": acc[i], "steer": e[4], "throttle": e[5],
+                   "has_plan": f["plan"][i] is not None}
+            if "mode" in f:
+                mode = f["mode"][i]
+                row["decision"] = None if mode is None else DECISION_SHORT[mode]
+                if mode == MODE_BLOCKED:
+                    row["blocked_by"] = f["blockers"][i]
+            row["front"] = self._corridor(ego, f["others"][i], True)
+            row["rear"] = self._corridor(ego, f["others"][i], False)
+            rows.append(row)
         return {"driver": driver, "scene_id": scene_id, "step_used": _r(used, 3), "rows": rows, "truncated": truncated,
                 "clipped": clipped}
 
@@ -283,6 +295,14 @@ class ToolBox:
         pts = [[_r(a), _r(b)] for a, b in (_to_ego(ego, x, y) for x, y in plan)]
         length = sum(math.dist(plan[j], plan[j + 1]) for j in range(len(plan) - 1))
         out.update(points=pts, length_m=_r(length, 1), end_left_m=pts[-1][1])
+        mode = f["mode"][i] if "mode" in f else None
+        if mode is not None:
+            out["decision"] = MODE_NAMES[mode]
+            out["plan_kind"] = ("고른 후보 궤적" if mode == MODE_PLAN
+                                else "현재 차선 기준 경로 앞 20점(비상 감속 — 고른 후보가 아님)")
+            if mode == MODE_BLOCKED:
+                by_id = {row[0]: row for row in f["others"][i]}
+                out["blocked_by"] = [_relative(ego, _agent(by_id[k])) for k in f["blockers"][i] if k in by_id]
         return out
 
     def _t_compare_drivers(self, scene_id: str) -> dict:
@@ -300,7 +320,19 @@ class ToolBox:
                           "duration_s": rec["end_t"]}
         if not results:
             raise ToolError(f"없는 장면: {scene_id}")
-        return {"scene_id": scene_id, "results": results}
+        earlier = {}
+        for path in sorted(self.data_dir.glob(f"archive/*/runs/*/{scene_id}.json.gz")):
+            rec = _light(path)
+            m = rec["meta"]
+            if m["driver"] not in results or m["driver_version"] == results[m["driver"]]["driver_version"]:
+                continue
+            earlier[f"{m['driver']} {m['driver_version']}"] = {
+                "outcome": rec["outcome"], "failure_kind": (rec["failure"] or {}).get("kind"),
+                "route_completion": _r(rec["metrics"].get("route_completion", 0.0), 3), "duration_s": rec["end_t"]}
+        out = {"scene_id": scene_id, "results": results}
+        if earlier:
+            out["earlier_versions"] = earlier
+        return out
 
 
 @lru_cache(maxsize=32)
