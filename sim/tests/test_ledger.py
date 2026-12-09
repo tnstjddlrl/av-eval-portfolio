@@ -279,3 +279,35 @@ def test_relabel_command_previews_then_applies(tmp_path, capsys):
     cli.main(["relabel", "--data", str(data), "--apply"])
     assert "다시 쓴 결과 파일 1개" in capsys.readouterr().out
     assert read_gz_json(path)["failure"]["kind"] == "후방 추돌"
+
+
+def test_relabel_map_blocked_from_the_map_check(tmp_path):  # 결정 기록 0018: 지도 검사 결과로 이탈을 지도 결함으로
+    import json
+
+    from avp.failure import MAP_BLOCKED
+    from avp.ledger import relabel
+
+    data = tmp_path / "data"
+    ep = _episode("dev-mid-00028", "dev", "mid", 28, "v1", 3, 0, "out_of_road")
+    ep = replace(ep, failure={"kind": "직선에서 실선 침범·이탈", "block": "r"})
+    path = data / "runs" / "v1" / "dev-mid-00028.json.gz"
+    write_gz_json(episode_to_json(ep), path)
+    conn = connect(data / "ledger.sqlite")
+    run = record_run(conn, origin="recorded", command="run", started_at="t1", finished_at="t1", episode_paths=[path],
+                     data_dir=data)
+    calls = []
+
+    def end_segment(split, seed, x, y, heading):
+        calls.append((split, seed))
+        return ("3r0_0_", "3r0_1_")
+
+    assert relabel(conn, data, at="t2", command="relabel", apply=True, end_segment=end_segment) == []  # 지도 검사 없음
+    assert calls == []
+    (data / "mapcheck").mkdir()
+    (data / "mapcheck" / "dev.json").write_text(json.dumps({"split": "dev", "blocked": {"28": [["3r0_0_", "3r0_1_"]]}}))
+    done = relabel(conn, data, at="t2", command="relabel", apply=True, end_segment=end_segment)
+    assert [(c["old_kind"], c["new_kind"]) for c in done] == [("직선에서 실선 침범·이탈", MAP_BLOCKED)]
+    assert read_gz_json(path)["failure"] == {"kind": MAP_BLOCKED, "block": "r"} and calls == [("dev", 28)]
+    assert "0018" in conn.execute("SELECT rule FROM relabels").fetchone()[0]
+    assert lineage(conn, data)["groups"]["v1|dev|mid"] == [{"run": run, "episodes": 1}]
+    assert relabel(conn, data, at="t3", command="relabel", apply=True, end_segment=end_segment) == []

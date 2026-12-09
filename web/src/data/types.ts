@@ -76,7 +76,7 @@ export interface IndexJson {
     density: Density
     seed: number
     results: Record<string, SceneResult>
-    /** 지도 결함: 실선이 경로의 모든 차선을 가로막음 (python -m avp mapcheck를 돌린 분할만 있음) */
+    /** 지도 결함: 실선이 경로를 가로막아 차가 지날 틈이 없음 (python -m avp mapcheck를 돌린 분할만 있음, 결정 기록 0018) */
     map_blocked?: boolean
     /** 실제 장면만 */
     location?: string

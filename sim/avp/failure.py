@@ -91,7 +91,7 @@ def classify_failure(outcome: Outcome, ego: Ego, others: Sequence[Agent], end_no
                      yaw_rate: float, *, end_segment: tuple[str, str] | None = None,
                      blocked: Sequence[tuple[str, str]] = (), real: bool = False,
                      ego_size: tuple[float, float] | None = None, on_route: bool = True) -> dict | None:
-    """실패 유형·위치. blocked = 경로에서 모든 차선이 실선에 가로막힌 도로 조각들(avp.sim.mapcheck).
+    """실패 유형·위치. blocked = 경로에서 실선에 가로막혀 차가 지날 틈이 없는 도로 조각들(avp.sim.mapcheck, 결정 기록 0006·0018).
 
     그 조각 안이나 바로 앞 조각에서의 실선 침범·이탈은 운전자 실패가 아니라 지도 결함으로 따로 센다.
     real=True(실제 장면)면 위치(block)는 None이고 실제 장면 전용 유형을 쓴다(결정 기록 0008).
@@ -163,3 +163,21 @@ def relabel_crash(ep: dict, ego_size: tuple[float, float] = EGO_SIZE) -> dict | 
     if new["kind"] == fail["kind"]:
         return None
     return {**fail, "kind": new["kind"]}
+
+
+def relabel_map_blocked(ep: dict, end_segment: tuple[str, str] | None,
+                        blocked: Sequence[Sequence[str]]) -> dict | None:
+    """저장된 결과 하나를 지도 결함 규칙(결정 기록 0018)으로 다시 본다. end_segment = 마지막 위치가 놓인 경로 조각
+    (avp.sim.mapcheck.end_segment_at), blocked = 그 지도의 막힌 조각들(data/mapcheck/<분할>.json).
+    classify_failure와 같은 규칙: 자체 생성 지도의 도로 이탈이 막힌 조각 안이나 바로 앞 조각에서 끝났으면 지도 결함.
+    바뀌면 새 failure, 아니면 None."""
+    fail = ep.get("failure")
+    if ep["outcome"] != "out_of_road" or not fail or fail["kind"] == MAP_BLOCKED or ep["meta"]["density"] == "real":
+        return None
+    if end_segment is None:
+        return None
+    for seg in blocked:
+        if tuple(end_segment) == tuple(seg) or end_segment[1] == seg[0]:
+            return {"kind": MAP_BLOCKED, "block": block_type(seg[1])}
+    return None
+

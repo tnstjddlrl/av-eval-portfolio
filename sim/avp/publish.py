@@ -247,7 +247,7 @@ def build_site_data(data_dir: Path, out_dir: Path, others_hz: float | None = Non
         else:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, dest)
-    # 지도 결함(실선이 모든 차선을 가로막은 경로): python -m avp mapcheck 결과가 있는 분할만 표시
+    # 지도 결함(실선이 가로막아 지날 틈이 없는 경로): python -m avp mapcheck 결과가 있는 분할만 표시
     checked = {}
     for split in ("dev", "test"):
         f = data_dir / "mapcheck" / f"{split}.json"

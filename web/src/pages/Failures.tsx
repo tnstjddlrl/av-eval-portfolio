@@ -40,8 +40,8 @@ function BlockedNote({ sc }: { sc: ScorecardJson }) {
   if (!dev) return null
   return (
     <p className="note map-blocked">
-      개발용 지도 {dev.maps}개({dev.scenes}장면)는 경로의 한 도로 조각에서 모든 차선 중심선 가까이(1.0m 안)를 램프의
-      실선이 지나가고, 이 장면들에서는 참고선·v1·v2 모두 한 번도 도착하지 못했습니다. 그 지점의 실선 침범은 아래 표에서
+      개발용 지도 {dev.maps}개({dev.scenes}장면)는 램프의 실선이 경로의 한 도로 조각을 비스듬히 가로질러 차가 실선에
+      닿지 않고 지날 틈이 없고, 이 장면들에서는 참고선·v1·v2 모두 한 번도 도착하지 못했습니다. 그 지점의 실선 침범은 아래 표에서
       &lsquo;지도 결함&rsquo;으로 따로 셉니다.
     </p>
   )

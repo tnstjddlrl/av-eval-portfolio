@@ -77,6 +77,7 @@ dependencies = [
     { name = "metadrive-simulator" },
     { name = "numpy" },
     { name = "onnxruntime" },
+    { name = "scipy" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -99,6 +100,7 @@ requires-dist = [
     { name = "metadrive-simulator", specifier = "==0.4.3" },
     { name = "numpy", specifier = "==2.4.6" },
     { name = "onnxruntime", specifier = "==1.32.0" },
+    { name = "scipy", specifier = "==1.17.1" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.55.0" },
 ]
 

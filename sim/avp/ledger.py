@@ -185,43 +185,97 @@ def _fill_models(conn: sqlite3.Connection, data_dir: Path) -> None:
 
 
 RELABEL_RULE = "결정 기록 0017: 자체 생성 지도 차량 충돌의 상대 = 실제로 닿은 차(외곽 간격)"
+RELABEL_MAP_RULE = "결정 기록 0018: 지도 결함 = 차가 실선에 닿지 않고 지날 통로가 없는 경로 조각(data/mapcheck)"
 
 
-def relabel(conn: sqlite3.Connection, data_dir: Path, *, at: str, command: str | None, apply: bool) -> list[dict]:
-    """결과 파일(runs와 archive/*/runs)의 자체 생성 지도 차량 충돌을 닿은 차 기준으로 다시 분류한다.
+def _metadrive_end_segment():
+    """(분할, 시드, x, y, 방향) → 마지막 위치가 놓인 경로 조각. 지도는 시드로만 정해지므로 교통 없이 시드마다 한 번 만든다."""
+    from avp.sim.env import make_env
+    from avp.sim.mapcheck import end_segment_at
 
+    envs: dict = {}
+
+    def lookup(split: str, seed: int, x: float, y: float, heading: float):
+        key = (split, seed)
+        if key not in envs:
+            for e in envs.values():
+                e.close()
+            envs.clear()
+            env = make_env(split, "low", {"traffic_density": 0.0})
+            env.reset(seed=seed)
+            envs[key] = env
+        return end_segment_at(envs[key], x, y, heading)
+
+    lookup.close = lambda: [e.close() for e in envs.values()]
+    return lookup
+
+
+def relabel(conn: sqlite3.Connection, data_dir: Path, *, at: str, command: str | None, apply: bool,
+            end_segment=None) -> list[dict]:
+    """결과 파일(runs와 archive/*/runs)을 지금 규칙으로 다시 분류한다(다시 돌리지 않고 마지막 프레임으로).
+
+    - 자체 생성 지도 차량 충돌의 상대 = 실제로 닿은 차(결정 기록 0017)
+    - 자체 생성 지도 도로 이탈이 막힌 조각(data/mapcheck/<분할>.json) 안이나 바로 앞에서 끝났으면 지도 결함(결정 기록 0018).
+      마지막 위치가 놓인 조각은 end_segment(분할, 시드, x, y, 방향)로 찾는다(기본: 그 시드의 MetaDrive 지도).
     바뀌는 파일만 실패 유형을 고쳐 다시 쓰고(나머지 바이트는 그대로), 옛 지문 → 새 지문을 relabels에 남겨
     계보가 원래 실행으로 이어지게 한다. apply=False면 바뀔 목록만 돌려준다. 다시 돌려도 바뀔 것이 없으면 빈 목록.
     """
-    from avp.failure import relabel_crash
+    from avp.failure import relabel_crash, relabel_map_blocked
 
     data_dir = Path(data_dir)
+    blocked = {}
+    for split in ("dev", "test"):
+        f = data_dir / "mapcheck" / f"{split}.json"
+        if f.exists():
+            blocked[split] = json.loads(f.read_text("utf-8")).get("blocked", {})
+    own_lookup = end_segment is None and bool(blocked)
+    if own_lookup:
+        end_segment = _metadrive_end_segment()
     changes = []
     paths = sorted(data_dir.glob("runs/*/*.json.gz")) + sorted(data_dir.glob("archive/*/runs/*/*.json.gz"))
-    for path in paths:
-        raw = path.read_bytes()
-        ep = read_gz_json(path)
-        new = relabel_crash(ep)
-        if new is None:
-            continue
-        rel = str(path.resolve().relative_to(data_dir.resolve()))
-        changes.append({"file": rel, "driver": ep["meta"]["driver"], "split": ep["meta"]["split"],
-                        "old_kind": ep["failure"]["kind"], "new_kind": new["kind"]})
-        if not apply:
-            continue
-        old_sha = hashlib.sha256(raw).hexdigest()
-        probe = path.with_suffix(".probe")
-        write_gz_json(ep, probe)  # 읽은 그대로 다시 쓰면 같은 바이트여야 한다 — 아니면 형식이 달라 지문을 믿을 수 없음
-        same = probe.read_bytes() == raw
-        probe.unlink()
-        if not same:
-            raise ValueError(f"{rel}: 다시 쓰면 바이트가 달라짐 — 재분류하지 않음")
-        write_gz_json({**ep, "failure": new}, path)
-        with conn:
-            conn.execute("INSERT OR REPLACE INTO relabels(file, old_sha256, new_sha256, old_kind, new_kind, rule, at, "
-                         "command) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                         (rel, old_sha, _sha256(path), ep["failure"]["kind"], new["kind"], RELABEL_RULE, at, command))
+    # 같은 지도를 이어서 보도록 시드 순서로(지도 만들기가 느림)
+    paths.sort(key=lambda p: (p.name.split("-")[0], p.name.rsplit("-", 1)[-1], str(p)))
+    try:
+        for path in paths:
+            changes += _relabel_one(conn, data_dir, path, blocked, end_segment, at, command, apply,
+                                    relabel_crash, relabel_map_blocked)
+    finally:
+        if own_lookup:
+            end_segment.close()
     return changes
+
+
+def _relabel_one(conn, data_dir, path, blocked, end_segment, at, command, apply, relabel_crash, relabel_map_blocked):
+    """결과 파일 하나: 충돌 상대 규칙, 아니면 지도 결함 규칙. 바뀌면 [변경], 아니면 []."""
+    raw = path.read_bytes()
+    ep = read_gz_json(path)
+    new, rule = relabel_crash(ep), RELABEL_RULE
+    if new is None:
+        m = ep["meta"]
+        segs = blocked.get(m["split"], {}).get(str(m["seed"]))
+        if segs and ep["outcome"] == "out_of_road" and m["density"] != "real":
+            e = ep["frames"]["ego"][-1]
+            new, rule = relabel_map_blocked(ep, end_segment(m["split"], m["seed"], e[0], e[1], e[2]), segs), RELABEL_MAP_RULE
+    if new is None:
+        return []
+    rel = str(path.resolve().relative_to(data_dir.resolve()))
+    change = {"file": rel, "driver": ep["meta"]["driver"], "split": ep["meta"]["split"],
+              "old_kind": ep["failure"]["kind"], "new_kind": new["kind"]}
+    if not apply:
+        return [change]
+    old_sha = hashlib.sha256(raw).hexdigest()
+    probe = path.with_suffix(".probe")
+    write_gz_json(ep, probe)  # 읽은 그대로 다시 쓰면 같은 바이트여야 한다 — 아니면 형식이 달라 지문을 믿을 수 없음
+    same = probe.read_bytes() == raw
+    probe.unlink()
+    if not same:
+        raise ValueError(f"{rel}: 다시 쓰면 바이트가 달라짐 — 재분류하지 않음")
+    write_gz_json({**ep, "failure": new}, path)
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO relabels(file, old_sha256, new_sha256, old_kind, new_kind, rule, at, "
+                     "command) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     (rel, old_sha, _sha256(path), ep["failure"]["kind"], new["kind"], rule, at, command))
+    return [change]
 
 
 def list_runs(conn: sqlite3.Connection) -> list[dict]:

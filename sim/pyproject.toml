@@ -9,6 +9,7 @@ dependencies = [
     "metadrive-simulator==0.4.3",
     "numpy==2.4.6",
     "onnxruntime==1.32.0",
+    "scipy==1.17.1",  # 지도 그림을 물리 실선에 맞출 때 가까운 점 찾기(metadrive도 씀)
     "uvicorn[standard]==0.55.0",
 ]
 

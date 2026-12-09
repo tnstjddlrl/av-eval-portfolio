@@ -155,3 +155,19 @@ def test_relabel_names_the_touching_car_and_keeps_the_block():  # 저장된 결�
     assert relabel_crash(_crash_episode(failure={"kind": "후방 추돌", "block": "S"})) is None  # 이미 맞으면 바꿀 것 없음
     assert relabel_crash(_crash_episode(outcome="timeout", failure={"kind": "멈춤", "block": "S"})) is None
     assert relabel_crash(_crash_episode(density="real")) is None  # 실제 장면은 처음부터 닿은 물체 기준
+
+
+def test_relabel_map_blocked_uses_where_the_car_ended():  # 결정 기록 0018: 차가 지날 틈이 없는 조각
+    from avp.failure import MAP_BLOCKED, relabel_map_blocked
+
+    ep = _crash_episode(outcome="out_of_road", failure={"kind": "직선에서 실선 침범·이탈", "block": "r"})
+    blocked = [["3r0_0_", "3r0_1_"]]
+    assert relabel_map_blocked(ep, ("3r0_0_", "3r0_1_"), blocked) == {"kind": MAP_BLOCKED, "block": "r"}
+    assert relabel_map_blocked(ep, ("2C0_1_", "3r0_0_"), blocked) == {"kind": MAP_BLOCKED, "block": "r"}  # 바로 앞 조각
+    assert relabel_map_blocked(ep, ("1O0_0_", "1O0_1_"), blocked) is None
+    assert relabel_map_blocked(ep, None, blocked) is None
+    already = _crash_episode(outcome="out_of_road", failure={"kind": MAP_BLOCKED, "block": "r"})
+    assert relabel_map_blocked(already, ("3r0_0_", "3r0_1_"), blocked) is None
+    assert relabel_map_blocked(_crash_episode(), ("3r0_0_", "3r0_1_"), blocked) is None  # 충돌은 그대로
+    real = _crash_episode(outcome="out_of_road", density="real", failure={"kind": "x", "block": None})
+    assert relabel_map_blocked(real, ("3r0_0_", "3r0_1_"), blocked) is None

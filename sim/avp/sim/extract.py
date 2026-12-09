@@ -125,9 +125,50 @@ def _extract_real_map(env) -> MapGeometry:
 
 
 def extract_map(env) -> MapGeometry:
-    """모든 차선의 양쪽 경계선을 1m 간격으로 샘플. 이웃 차선과 겹치는 경계는 한 번만. 실제 장면은 nuScenes 선."""
+    """모든 차선의 양쪽 경계선을 1m 간격으로 샘플. 이웃 차선과 겹치는 경계는 한 번만. 실제 장면은 nuScenes 선.
+
+    차선 정보(line_types)로 그린 실선은 진입 램프에서 위치가 틀리다(결정 기록 0006). 그래서 MetaDrive가 실선 접촉
+    판정에 쓰는 물리 실선을 기준으로 맞춘다: 물리 실선이 아래에 없는 차선 정보의 실선은 빼고, 그림의 실선·가장자리
+    선에 대부분 덮이지 않는 물리 실선 조각은 실선으로 더한다 — 차가 닿아 장면이 끝난 실선이 재생 화면에 보이게
+    (결정 기록 0018)."""
     if is_real(env):
         return _extract_real_map(env)
+    lines = _without_phantom_solids(env, _lane_lines(env))
+    return MapGeometry(lines=lines + _missing_physical_lines(env, lines))
+
+
+def _without_phantom_solids(env, lines: tuple, near: float = 0.5) -> tuple:
+    """차선 정보로는 실선인데 물리 실선이 아래에 없는 선(점의 절반 넘게 near보다 멂)을 뺀다."""
+    from scipy.spatial import cKDTree
+
+    from avp.sim.mapcheck import physical_solid_points
+
+    phys = physical_solid_points(env)
+    if len(phys) == 0:
+        return lines
+    tree = cKDTree(phys)
+    return tuple(ln for ln in lines
+                 if ln.kind != "solid" or np.mean(tree.query(np.asarray(ln.pts, float))[0] < near) >= 0.5)
+
+
+def _missing_physical_lines(env, lines: tuple, near: float = 0.5) -> tuple:
+    from scipy.spatial import cKDTree
+
+    from avp.sim.mapcheck import physical_solid_segments
+
+    drawn = [np.asarray(ln.pts, float) for ln in lines if ln.kind != "broken"]
+    if not drawn:
+        return ()
+    tree = cKDTree(np.concatenate(drawn))
+    out = []
+    for seg in physical_solid_segments(env):
+        if np.mean(tree.query(seg)[0] < near) < 0.5:
+            pts = np.vstack([seg[::2], seg[-1:]])  # 다른 선처럼 약 1m 간격
+            out.append(Line(kind="solid", pts=tuple((float(x), float(y)) for x, y in pts)))
+    return tuple(out)
+
+
+def _lane_lines(env) -> tuple:
     lines: list[Line] = []
     seen: set[tuple] = set()
     for lane in env.current_map.road_network.get_all_lanes():
@@ -142,7 +183,7 @@ def extract_map(env) -> MapGeometry:
                 continue
             seen.add(key)
             lines.append(Line(kind=kind, pts=pts))
-    return MapGeometry(lines=tuple(lines))
+    return tuple(lines)
 
 
 def _others(env):

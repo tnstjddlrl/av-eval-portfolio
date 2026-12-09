@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     fixture = sub.add_parser("fixture", help="웹 테스트용 합성 데이터 묶음 만들기")
     fixture.add_argument("--out", default="../web/e2e/fixtures/data")
 
-    mc = sub.add_parser("mapcheck", help="지도 결함 검사: 실선이 모든 차선을 가로막은 경로를 찾아 data/mapcheck/<분할>.json에 기록")
+    mc = sub.add_parser("mapcheck", help="지도 결함 검사: 실선이 가로막아 차가 지날 틈이 없는 경로 조각을 찾아 data/mapcheck/<분할>.json에 기록")
     mc.add_argument("--split", required=True, choices=["dev", "test"])
     mc.add_argument("--out", default="../data")
 
@@ -74,7 +74,8 @@ def main(argv: list[str] | None = None) -> int:
     lg.add_argument("action", choices=["import", "runs"])
     lg.add_argument("--data", default="../data")
 
-    rl = sub.add_parser("relabel", help="결과 파일 재분류(결정 기록 0017): 자체 생성 지도 차량 충돌의 상대를 실제로 닿은 차로 "
+    rl = sub.add_parser("relabel", help="결과 파일 재분류: 자체 생성 지도 차량 충돌의 상대 = 실제로 닿은 차(결정 기록 0017), "
+                                        "막힌 조각(data/mapcheck)의 도로 이탈 = 지도 결함(0018) "
                                         "— 기본은 미리 보기, --apply면 파일을 고치고 원장에 기록")
     rl.add_argument("--data", default="../data")
     rl.add_argument("--apply", action="store_true")

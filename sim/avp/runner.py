@@ -45,7 +45,7 @@ def run_episode(driver: Driver, env, split: str, density: str, seed: int, *, res
     env.reset(seed=seed if reset_seed is None else reset_seed)
     driver.reset(env)
     real = is_real(env)
-    blocked = () if real else blocked_route(env)  # 실선이 모든 차선을 가로막은 경로 조각 (지도 결함, 자체 생성 지도만)
+    blocked = () if real else blocked_route(env)  # 실선이 가로막아 지날 틈이 없는 경로 조각 (지도 결함, 자체 생성 지도만)
     geometry = extract_map(env)
     id_map: dict[str, int] = {}
     frames = []
